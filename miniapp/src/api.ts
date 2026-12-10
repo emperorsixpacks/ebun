@@ -2,7 +2,7 @@ import { inTelegram, tg } from "./tg";
 
 const BASE: string = import.meta.env.VITE_API_URL ?? "http://localhost:8787";
 
-export interface Bill { ref: string; amount: number; currency: string; note: string; status: "open" | "paid" | "cancelled" }
+export interface Bill { ref: string; amount: number; currency: string; note: string; status: "open" | "paid" | "cancelled"; shares: number; shareAmount: number; paidShares: number; youPaid: boolean }
 export interface Quote {
   quoteId: string; transaction: string; expiresAt: string; ttlSeconds: number;
   input: { mint: string; amount: string; decimals: number };

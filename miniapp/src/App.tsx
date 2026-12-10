@@ -45,14 +45,18 @@ function BillScreen() {
   if (state.phase === "error") return <main className="screen"><h1>Can't open this bill</h1><p className="soft">{state.message}</p></main>;
 
   const { bill } = state;
+  const split = bill.shares > 1;
   return (
     <main className="screen">
       <Ticket>
         <p className="soft small">{bill.note || "Payment request"}</p>
-        <Amount value={bill.amount} currency={bill.currency} hero />
+        {split
+          ? <><Amount value={bill.shareAmount} currency={bill.currency} hero /><p className="small soft">Your share of {bill.amount.toLocaleString()} {bill.currency}, split {bill.shares} ways. {bill.paidShares} of {bill.shares} paid.</p></>
+          : <Amount value={bill.amount} currency={bill.currency} hero />}
+        {bill.youPaid && bill.status === "open" && !paid && <p><Badge kind="paid">You've paid your share</Badge></p>}
         {(bill.status !== "open" || paid) && <p><Badge kind={paid || bill.status === "paid" ? "paid" : "blocked"}>{paid || bill.status === "paid" ? "Paid" : "Cancelled"}</Badge></p>}
       </Ticket>
-      {bill.status === "open" && !paid && (walletConfigured
+      {bill.status === "open" && !paid && !bill.youPaid && (walletConfigured
         ? <PayPanel bill={bill} onPaid={() => setPaid(true)} />
         : <p className="small soft">Wallet connection isn't set up yet.</p>)}
       <Attribution />
