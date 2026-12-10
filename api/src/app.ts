@@ -6,6 +6,9 @@ import { upsertUser, getBill } from "./bills.js";
 import { AuthError, verifyInitData } from "./auth/telegram.js";
 import { signSession, verifySession } from "./auth/session.js";
 import { consumeLoginLink } from "./auth/links.js";
+import { HttpError } from "./errors.js";
+import { issueQuote } from "./quotes.js";
+import { confirmQuote, submitQuote } from "./payments.js";
 
 export interface AppConfig { botToken: string; jwtSecret: string; webappOrigin?: string }
 
@@ -52,6 +55,26 @@ export function createApp(cfg: AppConfig) {
     const bill = await getBill(c.req.param("ref"));
     if (!bill) return c.json({ error: "Bill not found" }, 404);
     return c.json({ ref: bill.ref, amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status });
+  });
+
+  app.post("/bills/:ref/quote", requireAuth, async (c) => {
+    const body = z.object({ wallet: z.string().min(32).max(44), inputMint: z.string().min(32).max(44) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "wallet and inputMint required" }, 400);
+    return c.json(await issueQuote({ billRef: c.req.param("ref"), payerId: c.get("userId"), payerWallet: body.data.wallet, inputMint: body.data.inputMint }));
+  });
+
+  app.post("/quotes/:id/submit", requireAuth, async (c) => {
+    const body = z.object({ signedTransaction: z.string().min(100).max(4000) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "signedTransaction required" }, 400);
+    return c.json(await submitQuote({ quoteId: c.req.param("id"), userId: c.get("userId"), signedTransaction: body.data.signedTransaction }));
+  });
+
+  app.post("/quotes/:id/confirm", requireAuth, async (c) => c.json(await confirmQuote({ quoteId: c.req.param("id"), userId: c.get("userId") })));
+
+  app.onError((e, c) => {
+    if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
+    console.error(e);
+    return c.json({ error: "Something went wrong on our side. Try again." }, 500);
   });
 
   return app;
