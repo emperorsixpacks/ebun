@@ -1,0 +1,39 @@
+# Render Blueprint: the API (web service) and the bot (background worker).
+# Secrets are marked sync: false; Render asks for them instead of reading them from this file.
+# Region matches the Neon database (us-east-2 -> ohio).
+services:
+  - type: web
+    name: ebun-api
+    runtime: node
+    plan: starter
+    region: ohio
+    buildCommand: npm install --include=dev -w api && npm run build -w api
+    preDeployCommand: npm run migrate -w api
+    startCommand: npm run start -w api
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: COINGECKO_PLAN, value: pro }
+      - { key: WEBAPP_URL, value: https://ebun-miniapp.vercel.app }
+      - { key: DATABASE_URL, sync: false }
+      - { key: BOT_TOKEN, sync: false }
+      - { key: SOLANA_RPC_URL, sync: false }
+      - { key: COINGECKO_API_KEY, sync: false }
+      - { key: JUPITER_API_KEY, sync: false }
+
+  - type: worker
+    name: ebun-bot
+    runtime: node
+    plan: starter
+    region: ohio
+    buildCommand: npm install --include=dev -w api -w bot && npm run build -w api && npm run build -w bot
+    startCommand: npm run start -w bot
+    autoDeploy: true
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: GROQ_MODEL, value: openai/gpt-oss-120b }
+      - { key: WEBAPP_URL, value: https://ebun-miniapp.vercel.app }
+      - { key: DATABASE_URL, sync: false }
+      - { key: BOT_TOKEN, sync: false }
+      - { key: GROQ_API_KEY, sync: false }
