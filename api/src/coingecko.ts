@@ -1,24 +1,32 @@
+import Coingecko from "@coingecko/coingecko-typescript";
 import { env } from "./env.js";
 import { HttpError } from "./errors.js";
 
-async function cg<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+let client: Coingecko | undefined;
+function sdk(): Coingecko {
+  if (client) return client;
   const e = env();
-  const pro = e.COINGECKO_PLAN === "pro";
-  const url = new URL(`${pro ? "https://pro-api.coingecko.com" : "https://api.coingecko.com"}/api/v3${path}`);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  const headers: Record<string, string> = { accept: "application/json" };
-  if (e.COINGECKO_API_KEY) headers[pro ? "x-cg-pro-api-key" : "x-cg-demo-api-key"] = e.COINGECKO_API_KEY;
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new HttpError(502, `Price service unavailable (${res.status}). Try again shortly.`);
-  return (await res.json()) as T;
+  const common = { timeout: 10_000, maxRetries: 2 };
+  return (client = new Coingecko(
+    e.COINGECKO_PLAN === "pro"
+      ? { ...common, proAPIKey: e.COINGECKO_API_KEY, environment: "pro" }
+      : { ...common, demoAPIKey: e.COINGECKO_API_KEY, environment: "demo" },
+  ));
 }
+
+const unavailable = (e: unknown) => {
+  console.error("CoinGecko request failed:", e);
+  return new HttpError(502, "Price service unavailable. Try again shortly.");
+};
 
 let ratesCache: { at: number; rates: Record<string, { value: number }> } | undefined;
 async function rates() {
   if (ratesCache && Date.now() - ratesCache.at < 60_000) return ratesCache.rates;
-  const { rates } = await cg<{ rates: Record<string, { value: number }> }>("/exchange_rates");
-  ratesCache = { at: Date.now(), rates };
-  return rates;
+  try {
+    const { rates } = await sdk().exchangeRates.get();
+    ratesCache = { at: Date.now(), rates: rates as Record<string, { value: number }> };
+    return ratesCache.rates;
+  } catch (e) { throw unavailable(e); }
 }
 
 /** USD per 1 unit of a fiat currency. /exchange_rates quotes everything per 1 BTC, so USD/fiat = usd_rate / fiat_rate. */
@@ -31,16 +39,18 @@ export async function usdPerFiat(currency: string): Promise<number> {
 
 export interface TokenInfo { priceUsd: number; reserveUsd: number }
 
-/** USD price and pooled liquidity for Solana tokens, from CoinGecko's onchain (GeckoTerminal) data. Unknown tokens are omitted. */
+/** USD price and pooled liquidity for Solana tokens, from CoinGecko's onchain data. Unknown tokens are omitted. This endpoint needs an API key (a free Demo key works). */
 export async function tokenInfo(mints: string[]): Promise<Record<string, TokenInfo>> {
-  const { data } = await cg<{ data: { attributes: { token_prices: Record<string, string | null>; total_reserve_in_usd?: Record<string, string | null> } } }>(
-    `/onchain/simple/networks/solana/token_price/${mints.join(",")}`,
-    { include_total_reserve_in_usd: "true" },
-  );
-  const out: Record<string, TokenInfo> = {};
-  for (const m of mints) {
-    const price = Number(data.attributes.token_prices[m]);
-    if (price > 0) out[m] = { priceUsd: price, reserveUsd: Number(data.attributes.total_reserve_in_usd?.[m] ?? 0) };
-  }
-  return out;
+  if (!env().COINGECKO_API_KEY) throw new HttpError(502, "Token prices aren't configured on the server (COINGECKO_API_KEY).");
+  try {
+    const { data } = await sdk().onchain.simple.networks.tokenPrice.getAddresses(mints.join(","), { network: "solana", include_total_reserve_in_usd: true });
+    const prices = data.attributes.token_prices as Record<string, string | null>;
+    const reserves = (data.attributes.total_reserve_in_usd ?? {}) as Record<string, string | null>;
+    const out: Record<string, TokenInfo> = {};
+    for (const m of mints) {
+      const price = Number(prices[m]);
+      if (price > 0) out[m] = { priceUsd: price, reserveUsd: Number(reserves[m] ?? 0) };
+    }
+    return out;
+  } catch (e) { throw e instanceof HttpError ? e : unavailable(e); }
 }
