@@ -43,3 +43,11 @@ export const fetchBill = (billRef: string) => call<Bill>(`/bills/${ref(billRef)}
 export const requestQuote = (billRef: string, wallet: string, inputMint: string) => call<Quote>(`/bills/${ref(billRef)}/quote`, { method: "POST", body: { wallet, inputMint } });
 export const submitSigned = (quoteId: string, signedTransaction: string) => call<{ signature: string }>(`/quotes/${ref(quoteId)}/submit`, { method: "POST", body: { signedTransaction } });
 export const confirmPayment = (quoteId: string) => call<{ status: "confirmed" | "pending" | "failed"; signature?: string }>(`/quotes/${ref(quoteId)}/confirm`, { method: "POST" });
+
+export interface PayableToken {
+  mint: string; symbol: string; name: string; logo?: string; decimals: number;
+  balance: string; valueUsd: number; payAmount?: string; estImpactPct?: number;
+  best?: boolean; blockedReason?: string; gtScore?: number | null;
+}
+export const fetchTokens = (billRef: string, wallet: string) =>
+  call<{ tokens: PayableToken[] }>(`/bills/${ref(billRef)}/tokens?wallet=${encodeURIComponent(wallet)}`).then((r) => r.tokens);
