@@ -11,6 +11,7 @@ const schema = z.object({
   QUOTE_TTL_SECONDS: z.coerce.number().int().positive().default(60),
   SLIPPAGE_BPS: z.coerce.number().int().min(1).max(500).default(50),
   MIN_POOL_RESERVE_USD: z.coerce.number().nonnegative().default(25_000),
+  MIN_GT_SCORE: z.coerce.number().min(0).max(100).default(40),
   MAX_PRICE_IMPACT: z.coerce.number().positive().default(0.02),
 });
 

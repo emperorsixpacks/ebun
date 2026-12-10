@@ -9,6 +9,7 @@ import { consumeLoginLink } from "./auth/links.js";
 import { HttpError } from "./errors.js";
 import { issueQuote } from "./quotes.js";
 import { confirmQuote, submitQuote } from "./payments.js";
+import { listPayableTokens } from "./tokens.js";
 
 export interface AppConfig {
   botToken: string;
@@ -68,6 +69,12 @@ export function createApp(cfg: AppConfig) {
     const bill = await getBill(c.req.param("ref"));
     if (!bill) return c.json({ error: "Bill not found" }, 404);
     return c.json({ ref: bill.ref, amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status });
+  });
+
+  app.get("/bills/:ref/tokens", requireAuth, async (c) => {
+    const wallet = z.string().min(32).max(44).safeParse(c.req.query("wallet"));
+    if (!wallet.success) return c.json({ error: "wallet required" }, 400);
+    return c.json({ tokens: await listPayableTokens({ billRef: c.req.param("ref"), wallet: wallet.data }) });
   });
 
   app.post("/bills/:ref/quote", requireAuth, async (c) => {

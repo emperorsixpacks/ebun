@@ -5,8 +5,10 @@ import { db } from "./db.js";
 import { getBill } from "./bills.js";
 import { env } from "./env.js";
 import { HttpError } from "./errors.js";
-import { tokenInfo, usdPerFiat } from "./coingecko.js";
+import { tokenInfo, tokenSafety, usdPerFiat } from "./coingecko.js";
 import { jupBuild, type JupBuild } from "./jupiter.js";
+import { riskReason } from "./risk.js";
+import { SOL_MINT } from "./tokens.js";
 import { USDC_DECIMALS, initialInAmount, nextInAmount, usdcRequired, withinTolerance } from "./pricing.js";
 import { connection, parsePublicKey } from "./solana.js";
 import { assemble, blockhashOf, ensureMerchantAta, lookupTables, memoIx, swapInstructions } from "./txbuild.js";
@@ -73,7 +75,10 @@ export async function issueQuote(a: { billRef: string; payerId: number; payerWal
   } else {
     const token = info[inMint.toBase58()];
     if (!token) throw new HttpError(422, "We can't find a reliable price for this token, so it can't be used to pay.");
-    if (token.reserveUsd < e.MIN_POOL_RESERVE_USD) throw new HttpError(422, `This token's pools hold only about $${Math.round(token.reserveUsd).toLocaleString()}, too little to pay this bill without a bad price.`);
+    // Never trust the Mini App's choice of token: re-check liquidity and safety here.
+    const safety = inMint.toBase58() === SOL_MINT ? { gtScore: null, honeypot: false as const } : await tokenSafety(inMint.toBase58());
+    const reason = riskReason({ reserveUsd: token.reserveUsd, minReserveUsd: e.MIN_POOL_RESERVE_USD, safety, minGtScore: e.MIN_GT_SCORE });
+    if (reason) throw new HttpError(422, `This token can't be used to pay. ${reason}`);
 
     const mintAcct = await connection().getParsedAccountInfo(inMint);
     const parsed = (mintAcct.value?.data as { parsed?: { info?: { decimals?: number } } } | undefined)?.parsed;
