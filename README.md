@@ -24,6 +24,7 @@ Built from Dec 1 for the CoinGecko Long Tail hackathon (Consumer Apps track).
    - `npm run dev:app`
 5. Telegram only opens Mini Apps over HTTPS, so expose the Mini App with a tunnel and set `WEBAPP_URL` to that URL. Add the same domain to your Reown project.
 
+`npm run check -w api` verifies your CoinGecko, Jupiter and RPC settings without sending anything.
 `npm test` runs the API tests. `npm run typecheck` checks every package.
 
 The design kit is at `/?kit` in a normal browser (development only).
