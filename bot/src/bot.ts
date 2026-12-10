@@ -1,5 +1,5 @@
 import { Bot, InlineKeyboard } from "grammy";
-import { createLoginLink, getBill, upsertUser } from "@ebun/api";
+import { createLoginLink, getBill, setPayoutWallet, upsertUser } from "@ebun/api";
 import { createAgent } from "./agent.js";
 
 export interface BotConfig { token: string; groqKey: string; groqModel: string; webappUrl?: string }
@@ -38,7 +38,18 @@ export function createBot(cfg: BotConfig) {
     });
   });
 
-  bot.command("help", (ctx) => ctx.reply("Just talk to me: “bill 15k NGN for lunch”. I'll create a payment link."));
+  bot.command("wallet", async (ctx) => {
+    const address = ctx.match.trim();
+    if (!address) return ctx.reply("Send /wallet followed by the Solana address where you want to receive USDC.\nExample: /wallet 9WzD…AWWM");
+    try {
+      await setPayoutWallet(ctx.from!.id, address);
+    } catch (e) {
+      return ctx.reply((e as Error).message);
+    }
+    return ctx.reply(`Done. Bills you create from now on pay out USDC to ${address.slice(0, 4)}…${address.slice(-4)}.\nPayments go straight to that wallet and can't be reversed, so check it's one you control. Bills you already made keep their old wallet.`);
+  });
+
+  bot.command("help", (ctx) => ctx.reply("Set where you get paid with /wallet <address>. Then just talk to me: “bill 15k NGN for lunch”, and I'll create a payment link."));
 
   bot.on("message:text", async (ctx) => {
     await ctx.replyWithChatAction("typing");

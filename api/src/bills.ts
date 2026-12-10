@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { PublicKey } from "@solana/web3.js";
 import { db } from "./db.js";
 
 export const CURRENCIES = ["NGN", "EUR", "GBP", "CAD", "AUD", "MYR", "PHP"] as const;
@@ -33,15 +34,22 @@ export async function upsertUser(u: { id: number; username?: string; firstName?:
   );
 }
 
+export async function setPayoutWallet(telegramId: number, address: string) {
+  try { new PublicKey(address); } catch { throw new Error("That isn't a valid Solana address."); }
+  await db().query("update users set payout_wallet = $2 where telegram_id = $1", [telegramId, address]);
+}
+
 /** Validates everything itself: callers (including the LLM agent) are never trusted. */
 export async function createBill(input: { creatorId: number; amount: number; currency: string; note?: string }): Promise<Bill> {
   const currency = input.currency.toUpperCase() as Currency;
   if (!Number.isFinite(input.amount) || input.amount <= 0 || input.amount >= 1e12) throw new Error("Amount must be a positive number");
   if (!CURRENCIES.includes(currency)) throw new Error(`Unsupported currency. Use one of: ${CURRENCIES.join(", ")}`);
+  const wallet = (await db().query<{ payout_wallet: string | null }>("select payout_wallet from users where telegram_id = $1", [input.creatorId])).rows[0]?.payout_wallet;
+  if (!wallet) throw new Error("Set where you get paid first: send /wallet followed by your Solana address.");
   const ref = randomBytes(6).toString("base64url");
   const { rows } = await db().query<Row>(
-    `insert into bills (ref, creator_id, amount, currency, note) values ($1, $2, $3, $4, $5) returning *`,
-    [ref, input.creatorId, input.amount.toFixed(2), currency, (input.note ?? "").slice(0, 200)],
+    `insert into bills (ref, creator_id, amount, currency, note, merchant_wallet) values ($1, $2, $3, $4, $5, $6) returning *`,
+    [ref, input.creatorId, input.amount.toFixed(2), currency, (input.note ?? "").slice(0, 200), wallet],
   );
   return toBill(rows[0]!);
 }
