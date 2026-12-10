@@ -1,5 +1,6 @@
 import { db } from "./db.js";
-import { getBill } from "./bills.js";
+import { billPayers, getBill } from "./bills.js";
+import { refreshCard } from "./card.js";
 import { env } from "./env.js";
 import { HttpError } from "./errors.js";
 import { notifyTelegram } from "./notify.js";
@@ -64,14 +65,24 @@ async function settle(q: QuoteRow) {
   try {
     await client.query("begin");
     await client.query("update quotes set status = 'confirmed' where id = $1", [q.id]);
-    await client.query("update bills set status = 'paid', paid_signature = $2, paid_at = now() where ref = $1 and status = 'open'", [q.bill_ref, q.signature]);
+    // The bill closes once every share is paid. Each share went straight to the merchant's wallet.
+    await client.query(
+      `update bills set status = 'paid', paid_signature = $2, paid_at = now()
+       where ref = $1 and status = 'open'
+         and (select count(*) from quotes where bill_ref = $1 and status = 'confirmed') >= shares`,
+      [q.bill_ref, q.signature]);
     await client.query("commit");
   } catch (e) {
     await client.query("rollback");
     throw e;
   } finally { client.release(); }
 
-  const bill = await getBill(q.bill_ref);
-  if (bill) void notifyTelegram(bill.creatorId, `Paid: ${bill.amount.toLocaleString()} ${bill.currency}${bill.note ? ` — ${bill.note}` : ""}\nhttps://solscan.io/tx/${q.signature}`);
+  const [bill, payers] = await Promise.all([getBill(q.bill_ref), billPayers(q.bill_ref)]);
+  if (bill) {
+    const what = `${bill.note || "Payment request"}`;
+    const progress = bill.shares > 1 ? ` (${Math.min(payers.length, bill.shares)} of ${bill.shares} paid)` : "";
+    void notifyTelegram(bill.creatorId, `Paid${progress}: ${what}\nhttps://solscan.io/tx/${q.signature}`);
+    void refreshCard(bill, payers);
+  }
   return { status: "confirmed" as const, signature: q.signature! };
 }

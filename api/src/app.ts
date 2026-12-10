@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import { getBill, upsertUser } from "./bills.js";
+import { billPayers, getBill, upsertUser } from "./bills.js";
 import { AuthError, verifyInitData } from "./auth/telegram.js";
 import { HttpError } from "./errors.js";
 import { issueQuote } from "./quotes.js";
@@ -48,7 +48,12 @@ export function createApp(cfg: AppConfig) {
   app.get("/bills/:ref", requireAuth, async (c) => {
     const bill = await getBill(c.req.param("ref"));
     if (!bill) return c.json({ error: "Bill not found" }, 404);
-    return c.json({ ref: bill.ref, amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status });
+    const payers = await billPayers(bill.ref);
+    return c.json({
+      ref: bill.ref, amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status,
+      shares: bill.shares, shareAmount: bill.shareAmount, paidShares: payers.length,
+      youPaid: payers.some((p) => p.id === c.get("userId")),
+    });
   });
 
   app.get("/bills/:ref/tokens", requireAuth, async (c) => {

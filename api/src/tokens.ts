@@ -50,7 +50,7 @@ export async function listPayableTokens(a: { billRef: string; wallet: string }):
   if (!bill) throw new HttpError(404, "Bill not found.");
 
   const [fx, held] = await Promise.all([usdPerFiat(bill.currency), holdings(owner)]);
-  const requiredUsd = bill.amount * fx;
+  const requiredUsd = bill.shareAmount * fx;
   const mints = [...new Set([e.USDC_MINT, ...held.keys()])].slice(0, 60);
   const data = await tokensData(mints);
   const usdcUsd = data[e.USDC_MINT]?.priceUsd;

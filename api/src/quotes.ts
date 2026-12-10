@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { db } from "./db.js";
-import { getBill } from "./bills.js";
+import { billPayers, getBill } from "./bills.js";
 import { env } from "./env.js";
 import { HttpError } from "./errors.js";
 import { tokenInfo, tokenSafety, usdPerFiat } from "./coingecko.js";
@@ -45,6 +45,7 @@ export async function issueQuote(a: { billRef: string; payerId: number; payerWal
   const bill = await getBill(a.billRef);
   if (!bill) throw new HttpError(404, "Bill not found.");
   if (bill.status !== "open") throw new HttpError(409, "This bill is already settled.");
+  if ((await billPayers(bill.ref)).some((p) => p.id === a.payerId)) throw new HttpError(409, "You've already paid your share of this bill.");
   if (!bill.merchantWallet) throw new HttpError(409, "The merchant hasn't set a payout wallet yet.");
 
   const usdc = new PublicKey(e.USDC_MINT);
@@ -55,7 +56,7 @@ export async function issueQuote(a: { billRef: string; payerId: number; payerWal
   const [fx, info] = await Promise.all([usdPerFiat(bill.currency), tokenInfo(direct ? [usdc.toBase58()] : [usdc.toBase58(), inMint.toBase58()])]);
   const usdcUsd = info[usdc.toBase58()]?.priceUsd;
   if (!usdcUsd) throw new HttpError(502, "Prices are unavailable right now. Try again shortly.");
-  const required = usdcRequired(bill.amount, fx, usdcUsd);
+  const required = usdcRequired(bill.shareAmount, fx, usdcUsd);
 
   const quoteId = randomBytes(9).toString("base64url");
   const createAta = ensureMerchantAta(payer, merchantAta, merchant, usdc);
