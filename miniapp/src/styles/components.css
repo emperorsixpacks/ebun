@@ -51,3 +51,5 @@
 
 .attribution { font-size: var(--t-small); color: var(--text-soft); }
 .attribution a { color: inherit; text-underline-offset: 2px; }
+
+.linklike { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
