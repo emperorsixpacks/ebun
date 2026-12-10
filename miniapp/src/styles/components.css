@@ -1,0 +1,53 @@
+.screen { max-width: 480px; margin: 0 auto; padding: var(--s5) var(--s4) var(--s7); display: grid; gap: var(--s5); }
+
+.amount { font-variation-settings: "wdth" 78; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
+.amount--hero { font-size: var(--t-amount); }
+.amount small { font-size: 0.4em; font-weight: 600; letter-spacing: 0; margin-left: 0.3em; font-variation-settings: "wdth" 100; }
+
+/* Ticket: always paper, even in dark mode. Notches on both sides. */
+.ticket {
+  --notch: 12px;
+  position: relative; background: var(--paper); color: var(--ink);
+  border-radius: var(--r-ticket); padding: var(--s5) var(--s5) var(--s4);
+  -webkit-mask: radial-gradient(circle var(--notch) at 0 62%, #0000 98%, #000) left / 51% 100% no-repeat,
+                radial-gradient(circle var(--notch) at 100% 62%, #0000 98%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle var(--notch) at 0 62%, #0000 98%, #000) left / 51% 100% no-repeat,
+                radial-gradient(circle var(--notch) at 100% 62%, #0000 98%, #000) right / 51% 100% no-repeat;
+  display: grid; gap: var(--s3);
+}
+.ticket .soft { color: var(--ink-soft); }
+.ticket__rows { display: grid; gap: var(--s2); margin-top: var(--s2); }
+.ticket__row { display: flex; justify-content: space-between; gap: var(--s4); font-size: var(--t-small); }
+.ticket__row strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Tear line: dashed rule consumed by the quote timer */
+.tear { position: relative; height: 2px; margin: var(--s4) calc(var(--s5) * -1) var(--s3); background: repeating-linear-gradient(90deg, #4a5f5580 0 6px, transparent 6px 12px); }
+.tear__left { position: absolute; inset: -1px 0; background: var(--marigold); transform-origin: left; transform: scaleX(var(--left, 1)); transition: transform 1s linear; }
+.tear[data-state="expired"] .tear__left { background: var(--signal); }
+.tear-caption { font-size: var(--t-small); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+
+.btn { appearance: none; border: 0; cursor: pointer; width: 100%; min-height: 52px; padding: 0 var(--s5); border-radius: var(--r-control); font: 650 var(--t-body)/1 var(--font); transition: transform 0.12s var(--ease), opacity 0.12s; }
+.btn:active { transform: translateY(1px) scale(0.99); }
+.btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+.btn--primary { background: var(--marigold); color: var(--on-marigold); }
+.btn--quiet { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--rule); }
+.btn--danger { background: var(--signal); color: #fff; }
+.dock { position: sticky; bottom: 0; padding: var(--s4) 0 var(--s2); background: linear-gradient(to top, var(--ground) 70%, transparent); display: grid; gap: var(--s2); }
+
+.tokens { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.token { display: grid; grid-template-columns: 40px 1fr auto; gap: var(--s3); align-items: center; padding: var(--s3) 0; border: 0; border-bottom: 1px solid var(--rule); background: none; width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.token[aria-checked="true"] { box-shadow: inset 3px 0 0 var(--marigold); padding-left: var(--s3); }
+.token[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
+.token__mark { width: 40px; height: 40px; border-radius: var(--r-pill); background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); display: grid; place-items: center; font-weight: 700; font-size: var(--t-small); overflow: hidden; }
+.token__mark img { width: 100%; height: 100%; object-fit: cover; }
+.token__name { font-weight: 600; }
+.token__pay { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.token__reason { grid-column: 2 / -1; color: var(--signal); font-size: var(--t-small); }
+
+.badge { display: inline-block; padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--t-small); font-weight: 600; }
+.badge--best { background: var(--marigold); color: var(--on-marigold); }
+.badge--paid { background: color-mix(in srgb, var(--mint) 18%, transparent); color: var(--mint); }
+.badge--blocked { background: color-mix(in srgb, var(--signal) 16%, transparent); color: var(--signal); }
+
+.attribution { font-size: var(--t-small); color: var(--text-soft); }
+.attribution a { color: inherit; text-underline-offset: 2px; }

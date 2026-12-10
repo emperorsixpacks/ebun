@@ -1,0 +1,46 @@
+/* Ebun design tokens. Everything visual comes from here. */
+:root {
+  --paper: #eef1ea;
+  --ink: #0f2a22;
+  --ink-soft: #4a5f55;
+  --line: #c9d1c6;
+  --marigold: #f0b429;
+  --on-marigold: #2e2100;
+  --mint: #1f7a50;
+  --signal: #c8372d;
+
+  --ground: var(--paper);
+  --surface: #ffffff;
+  --text: var(--ink);
+  --text-soft: var(--ink-soft);
+  --rule: var(--line);
+  --focus: var(--ink);
+
+  --font: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --t-small: 0.8125rem;
+  --t-body: 1rem;
+  --t-lead: 1.25rem;
+  --t-title: 1.5625rem;
+  --t-amount: 3.25rem;
+  --lh-tight: 1.1;
+  --lh-body: 1.45;
+
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+
+  --r-ticket: 18px;
+  --r-control: 14px;
+  --r-pill: 999px;
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+:root[data-theme="dark"] {
+  --ground: #0c1a15; --surface: #14281f; --text: #e7ece3; --text-soft: #9fb3a8;
+  --rule: #254236; --focus: var(--marigold); --mint: #4cc388; --signal: #ff7a6e;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: #0c1a15; --surface: #14281f; --text: #e7ece3; --text-soft: #9fb3a8;
+    --rule: #254236; --focus: var(--marigold); --mint: #4cc388; --signal: #ff7a6e;
+  }
+}
