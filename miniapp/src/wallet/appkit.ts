@@ -1,6 +1,6 @@
 import { createAppKit } from "@reown/appkit/react";
 import { SolanaAdapter } from "@reown/appkit-adapter-solana/react";
-import { solana, solanaDevnet, type AppKitNetwork } from "@reown/appkit/networks";
+import { solana, type AppKitNetwork } from "@reown/appkit/networks";
 
 const projectId: string | undefined = import.meta.env.VITE_WC_PROJECT_ID;
 
@@ -9,7 +9,8 @@ export const walletConfigured = !!projectId;
 
 // @reown/appkit 2.0.0 ships network types that its own AppKitNetwork rejects (viem chain-type drift).
 // Runtime values are correct; revisit the cast when upgrading.
-const networks = [solanaDevnet, solana] as unknown as [AppKitNetwork, ...AppKitNetwork[]];
+// Payments settle on mainnet: CoinGecko pools and Jupiter routes are mainnet-only.
+const networks = [solana] as unknown as [AppKitNetwork, ...AppKitNetwork[]];
 
 // Module level, once. Never call createAppKit inside a component.
 if (projectId) {
