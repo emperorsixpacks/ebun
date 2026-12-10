@@ -4,8 +4,6 @@ import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import { getBill, upsertUser } from "./bills.js";
 import { AuthError, verifyInitData } from "./auth/telegram.js";
-import { signSession, verifySession } from "./auth/session.js";
-import { consumeLoginLink } from "./auth/links.js";
 import { HttpError } from "./errors.js";
 import { issueQuote } from "./quotes.js";
 import { confirmQuote, submitQuote } from "./payments.js";
@@ -13,7 +11,6 @@ import { listPayableTokens } from "./tokens.js";
 
 export interface AppConfig {
   botToken: string;
-  jwtSecret: string;
   webappOrigin?: string;
   /** How long Telegram's signed initData stays acceptable. Telegram only refreshes it when the Mini App is reopened. */
   initDataMaxAgeSec?: number;
@@ -31,34 +28,17 @@ export function createApp(cfg: AppConfig) {
 
   app.get("/health", (c) => c.json({ ok: true }));
 
-  // Browser fallback only: exchange the bot's one-time link token for a session.
-  app.post("/auth/link", async (c) => {
-    const body = z.object({ token: z.string().min(10).max(200) }).safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "token required" }, 400);
-    const id = await consumeLoginLink(body.data.token);
-    if (!id) return c.json({ error: "This link is expired or already used. Ask the bot for a new one." }, 401);
-    return c.json({ token: await signSession(cfg.jwtSecret, id) });
-  });
-
-  /**
-   * Every protected call proves who it is from:
-   *   Authorization: tma <initData>   (Telegram Mini App; verified on every request, nothing stored)
-   *   Authorization: Bearer <session> (browser fallback)
-   */
+  /** Every protected call must carry Telegram's signed initData (`Authorization: tma <initData>`). It is verified on each request; nothing is stored. */
   const requireAuth = createMiddleware<Env>(async (c, next) => {
     const header = c.req.header("authorization") ?? "";
+    if (!header.startsWith("tma ")) return c.json({ error: "Open this from Telegram." }, 401);
     try {
-      if (header.startsWith("tma ")) {
-        const u = verifyInitData(header.slice(4), cfg.botToken, maxAge);
-        await ensureUser({ id: u.id, username: u.username, firstName: u.first_name });
-        c.set("userId", u.id);
-      } else if (header.startsWith("Bearer ")) {
-        c.set("userId", await verifySession(cfg.jwtSecret, header.slice(7)));
-      } else {
-        return c.json({ error: "Open this from Telegram" }, 401);
-      }
+      const u = verifyInitData(header.slice(4), cfg.botToken, maxAge);
+      await ensureUser({ id: u.id, username: u.username, firstName: u.first_name });
+      c.set("userId", u.id);
     } catch (e) {
-      return c.json({ error: e instanceof AuthError ? e.message : "Sign in again" }, 401);
+      if (e instanceof AuthError) return c.json({ error: e.message }, 401);
+      throw e;
     }
     await next();
   });

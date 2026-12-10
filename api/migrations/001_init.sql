@@ -18,11 +18,3 @@ create table bills (
   paid_at timestamptz
 );
 create index bills_creator_idx on bills (creator_id);
-
--- One-time links that sign a user into the web app when Telegram's Mini App can't be used.
-create table auth_links (
-  token_hash text primary key,
-  telegram_id bigint not null references users(telegram_id),
-  expires_at timestamptz not null,
-  used_at timestamptz
-);

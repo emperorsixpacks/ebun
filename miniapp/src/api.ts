@@ -10,32 +10,24 @@ export interface Quote {
   fx: { currency: string; usdPerUnit: number };
 }
 
-/** Browser fallback only: the session from the bot's one-time link. */
-let browserSession: string | undefined;
-
 /**
  * Inside Telegram every request carries Telegram's signed initData, which the API verifies each time.
- * There is no login step and no token to expire.
+ * There is no login step and no token to expire. The app works only inside Telegram.
  */
 function authHeader(): Record<string, string> {
-  if (inTelegram()) return { authorization: `tma ${tg()!.initData}` };
-  if (browserSession) return { authorization: `Bearer ${browserSession}` };
-  throw new Error("Open this bill from the Ebun bot in Telegram.");
+  if (!inTelegram()) throw new Error("Open this bill from the Ebun bot in Telegram.");
+  return { authorization: `tma ${tg()!.initData}` };
 }
 
-async function call<T>(path: string, init: { method?: string; body?: unknown } = {}, auth = true): Promise<T> {
+async function call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method: init.method ?? "GET",
-    headers: { ...(init.body ? { "content-type": "application/json" } : {}), ...(auth ? authHeader() : {}) },
+    headers: { ...(init.body ? { "content-type": "application/json" } : {}), ...authHeader() },
     body: init.body ? JSON.stringify(init.body) : undefined,
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((body as { error?: string }).error ?? `Request failed (${res.status})`);
   return body as T;
-}
-
-export async function startBrowserSession(linkToken: string) {
-  browserSession = (await call<{ token: string }>("/auth/link", { method: "POST", body: { token: linkToken } }, false)).token;
 }
 
 const ref = encodeURIComponent;

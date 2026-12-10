@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchBill, startBrowserSession, type Bill } from "./api";
+import { fetchBill, type Bill } from "./api";
 import { Amount, Attribution, Badge, Ticket } from "./ui";
 import { PayPanel } from "./Pay";
 import { inTelegram, tg } from "./tg";
@@ -10,21 +10,14 @@ type State =
   | { phase: "error"; message: string }
   | { phase: "ready"; bill: Bill };
 
-/** Loads the bill from ?bill=<ref>. In Telegram each request is signed by Telegram itself; outside it, the bot's one-time link starts a session. */
+/** Loads the bill from ?bill=<ref>. Each request is signed by Telegram itself, so there is no login step. */
 function useBill(): State {
   const [state, setState] = useState<State>({ phase: "loading" });
   useEffect(() => {
     tg()?.ready(); tg()?.expand();
     const ref = new URLSearchParams(location.search).get("bill");
-    const link = new URLSearchParams(location.hash.slice(1)).get("login");
-    if (link) history.replaceState(null, "", location.pathname + location.search); // keep the token out of history
-
     (async () => {
       if (!ref) throw new Error("Open a bill from the Ebun bot to pay it.");
-      if (!inTelegram()) {
-        if (!link) throw new Error("Open this bill from the Ebun bot in Telegram.");
-        await startBrowserSession(link);
-      }
       setState({ phase: "ready", bill: await fetchBill(ref) });
     })().catch((e: Error) => setState({ phase: "error", message: e.message }));
   }, []);
@@ -32,6 +25,20 @@ function useBill(): State {
 }
 
 export function App() {
+  if (!inTelegram()) return <TelegramOnly />;
+  return <BillScreen />;
+}
+
+function TelegramOnly() {
+  return (
+    <main className="screen">
+      <h1>Open this in Telegram</h1>
+      <p className="soft">Ebun payments work only inside Telegram. Open the payment link from the Ebun bot and tap Pay.</p>
+    </main>
+  );
+}
+
+function BillScreen() {
   const state = useBill();
   const [paid, setPaid] = useState(false);
   if (state.phase === "loading") return <main className="screen"><p className="soft" role="status">Loading your bill…</p></main>;
