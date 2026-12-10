@@ -4,5 +4,7 @@ import "./styles/base.css";
 import "./styles/components.css";
 import { createRoot } from "react-dom/client";
 import { Kit } from "./Kit";
+import { WalletTest } from "./WalletTest";
 
-createRoot(document.getElementById("root")!).render(<Kit />);
+const q = new URLSearchParams(location.search);
+createRoot(document.getElementById("root")!).render(q.has("kit") ? <Kit /> : <WalletTest />);

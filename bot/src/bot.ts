@@ -38,6 +38,13 @@ export function createBot(cfg: BotConfig) {
     });
   });
 
+  // Dev only: opens the Day 1 wallet test. Remove before launch.
+  bot.command("walletest", (ctx) =>
+    cfg.webappUrl
+      ? ctx.reply("Wallet test (devnet, nothing is sent):", { reply_markup: new InlineKeyboard().webApp("Open wallet test", `${cfg.webappUrl}/?test`) })
+      : ctx.reply("Set WEBAPP_URL to an https URL first."),
+  );
+
   bot.command("help", (ctx) => ctx.reply("Just talk to me: “bill 15k NGN for lunch”. I'll create a payment link."));
 
   bot.on("message:text", async (ctx) => {
