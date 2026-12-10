@@ -1,0 +1,14 @@
+{
+  "name": "ebun",
+  "private": true,
+  "workspaces": ["api", "bot", "miniapp"],
+  "scripts": {
+    "dev:api": "npm run dev -w api",
+    "dev:bot": "npm run build -w api && npm run dev -w bot",
+    "dev:app": "npm run dev -w miniapp",
+    "migrate": "npm run migrate -w api",
+    "build": "npm run build -w api && npm run build -w bot && npm run build -w miniapp",
+    "typecheck": "npm run build -w api && npm run typecheck -w bot && npm run typecheck -w miniapp",
+    "test": "npm test -w api"
+  }
+}
