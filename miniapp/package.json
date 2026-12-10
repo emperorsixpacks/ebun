@@ -10,12 +10,11 @@
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.1",
-    "@solana/web3.js": "^3.2.1",
-    "@wallet-standard/app": "^1.1.1",
-    "bs58": "^6.0.0",
+    "@reown/appkit": "^2.0.0",
+    "@reown/appkit-adapter-solana": "^2.0.0",
+    "@solana/web3.js": "1.98.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tweetnacl": "^1.0.3"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
