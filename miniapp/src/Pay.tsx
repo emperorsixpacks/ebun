@@ -17,7 +17,7 @@ const b64ToBytes = (b: string) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0
 const bytesToB64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 const fmt = (raw: string, decimals: number) => (Number(raw) / 10 ** decimals).toLocaleString(undefined, { maximumFractionDigits: 6 });
 
-export function PayPanel({ bill, session, onPaid }: { bill: Bill; session: string; onPaid: () => void }) {
+export function PayPanel({ bill, onPaid }: { bill: Bill; onPaid: () => void }) {
   const { open } = useAppKit();
   const { address, isConnected } = useAppKitAccount();
   const { walletProvider } = useAppKitProvider<Signer>("solana");
@@ -34,7 +34,7 @@ export function PayPanel({ bill, session, onPaid }: { bill: Bill; session: strin
   async function getQuote(m = mint) {
     if (!address) return;
     setError(undefined); setStep("quoting"); setQuote(undefined);
-    try { setQuote(await requestQuote(bill.ref, session, address, m)); setStep("quoted"); }
+    try { setQuote(await requestQuote(bill.ref, address, m)); setStep("quoted"); }
     catch (e) { setError((e as Error).message); setStep("idle"); }
   }
 
@@ -45,10 +45,10 @@ export function PayPanel({ bill, session, onPaid }: { bill: Bill; session: strin
       setStep("signing");
       const signed = await walletProvider.signTransaction(VersionedTransaction.deserialize(b64ToBytes(quote.transaction)));
       setStep("sending");
-      await submitSigned(quote.quoteId, session, bytesToB64(signed.serialize()));
+      await submitSigned(quote.quoteId, bytesToB64(signed.serialize()));
       setStep("confirming");
       for (let i = 0; i < 3; i++) {
-        const r = await confirmPayment(quote.quoteId, session);
+        const r = await confirmPayment(quote.quoteId);
         if (r.status === "confirmed") { setStep("paid"); onPaid(); return; }
         if (r.status === "failed") throw new Error("The payment didn't go through. You weren't charged for the swap; try again.");
       }

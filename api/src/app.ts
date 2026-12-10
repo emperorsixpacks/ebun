@@ -1,8 +1,8 @@
 import { Hono } from "hono";
-import { createMiddleware } from "hono/factory";
 import { cors } from "hono/cors";
+import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import { upsertUser, getBill } from "./bills.js";
+import { getBill, upsertUser } from "./bills.js";
 import { AuthError, verifyInitData } from "./auth/telegram.js";
 import { signSession, verifySession } from "./auth/session.js";
 import { consumeLoginLink } from "./auth/links.js";
@@ -10,29 +10,27 @@ import { HttpError } from "./errors.js";
 import { issueQuote } from "./quotes.js";
 import { confirmQuote, submitQuote } from "./payments.js";
 
-export interface AppConfig { botToken: string; jwtSecret: string; webappOrigin?: string }
+export interface AppConfig {
+  botToken: string;
+  jwtSecret: string;
+  webappOrigin?: string;
+  /** How long Telegram's signed initData stays acceptable. Telegram only refreshes it when the Mini App is reopened. */
+  initDataMaxAgeSec?: number;
+  /** Records the caller as a user. Replaceable so auth can be tested without a database. */
+  ensureUser?: (u: { id: number; username?: string; firstName?: string }) => Promise<void>;
+}
+
+type Env = { Variables: { userId: number } };
 
 export function createApp(cfg: AppConfig) {
-  const app = new Hono<{ Variables: { userId: number } }>();
+  const maxAge = cfg.initDataMaxAgeSec ?? 24 * 60 * 60;
+  const ensureUser = cfg.ensureUser ?? upsertUser;
+  const app = new Hono<Env>();
   app.use("*", cors({ origin: cfg.webappOrigin ?? "*", allowHeaders: ["authorization", "content-type"] }));
 
   app.get("/health", (c) => c.json({ ok: true }));
 
-  // Inside Telegram: the Mini App sends Telegram's signed initData.
-  app.post("/auth/telegram", async (c) => {
-    const body = z.object({ initData: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "initData required" }, 400);
-    try {
-      const u = verifyInitData(body.data.initData, cfg.botToken);
-      await upsertUser({ id: u.id, username: u.username, firstName: u.first_name });
-      return c.json({ token: await signSession(cfg.jwtSecret, u.id) });
-    } catch (e) {
-      if (e instanceof AuthError) return c.json({ error: e.message }, 401);
-      throw e;
-    }
-  });
-
-  // Browser fallback: exchange the bot's one-time link token for a session.
+  // Browser fallback only: exchange the bot's one-time link token for a session.
   app.post("/auth/link", async (c) => {
     const body = z.object({ token: z.string().min(10).max(200) }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "token required" }, 400);
@@ -41,15 +39,30 @@ export function createApp(cfg: AppConfig) {
     return c.json({ token: await signSession(cfg.jwtSecret, id) });
   });
 
-  const requireAuth = createMiddleware<{ Variables: { userId: number } }>(async (c, next) => {
-    const m = /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "");
+  /**
+   * Every protected call proves who it is from:
+   *   Authorization: tma <initData>   (Telegram Mini App; verified on every request, nothing stored)
+   *   Authorization: Bearer <session> (browser fallback)
+   */
+  const requireAuth = createMiddleware<Env>(async (c, next) => {
+    const header = c.req.header("authorization") ?? "";
     try {
-      c.set("userId", await verifySession(cfg.jwtSecret, m?.[1] ?? ""));
-    } catch {
-      return c.json({ error: "Sign in again" }, 401);
+      if (header.startsWith("tma ")) {
+        const u = verifyInitData(header.slice(4), cfg.botToken, maxAge);
+        await ensureUser({ id: u.id, username: u.username, firstName: u.first_name });
+        c.set("userId", u.id);
+      } else if (header.startsWith("Bearer ")) {
+        c.set("userId", await verifySession(cfg.jwtSecret, header.slice(7)));
+      } else {
+        return c.json({ error: "Open this from Telegram" }, 401);
+      }
+    } catch (e) {
+      return c.json({ error: e instanceof AuthError ? e.message : "Sign in again" }, 401);
     }
     await next();
   });
+
+  app.get("/me", requireAuth, (c) => c.json({ id: c.get("userId") }));
 
   app.get("/bills/:ref", requireAuth, async (c) => {
     const bill = await getBill(c.req.param("ref"));

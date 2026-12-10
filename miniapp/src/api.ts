@@ -1,33 +1,45 @@
+import { inTelegram, tg } from "./tg";
+
 const BASE: string = import.meta.env.VITE_API_URL ?? "http://localhost:8787";
 
 export interface Bill { ref: string; amount: number; currency: string; note: string; status: "open" | "paid" | "cancelled" }
-
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, init);
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error ?? `Request failed (${res.status})`);
-  return body as T;
-}
-
-const post = (path: string, data: unknown) =>
-  call<{ token: string }>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
-
-export const loginWithTelegram = (initData: string) => post("/auth/telegram", { initData }).then((r) => r.token);
-export const loginWithLink = (token: string) => post("/auth/link", { token }).then((r) => r.token);
-export const fetchBill = (ref: string, session: string) => call<Bill>(`/bills/${encodeURIComponent(ref)}`, { headers: { authorization: `Bearer ${session}` } });
-
 export interface Quote {
   quoteId: string; transaction: string; expiresAt: string; ttlSeconds: number;
   input: { mint: string; amount: string; decimals: number };
   usdcRequired: string; minOut: string; priceImpactPct: number;
   fx: { currency: string; usdPerUnit: number };
 }
-const authed = (session: string, body?: unknown): RequestInit => ({
-  method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${session}` }, body: JSON.stringify(body ?? {}),
-});
-export const requestQuote = (ref: string, session: string, wallet: string, inputMint: string) =>
-  call<Quote>(`/bills/${encodeURIComponent(ref)}/quote`, authed(session, { wallet, inputMint }));
-export const submitSigned = (quoteId: string, session: string, signedTransaction: string) =>
-  call<{ signature: string }>(`/quotes/${quoteId}/submit`, authed(session, { signedTransaction }));
-export const confirmPayment = (quoteId: string, session: string) =>
-  call<{ status: "confirmed" | "pending" | "failed"; signature?: string }>(`/quotes/${quoteId}/confirm`, authed(session));
+
+/** Browser fallback only: the session from the bot's one-time link. */
+let browserSession: string | undefined;
+
+/**
+ * Inside Telegram every request carries Telegram's signed initData, which the API verifies each time.
+ * There is no login step and no token to expire.
+ */
+function authHeader(): Record<string, string> {
+  if (inTelegram()) return { authorization: `tma ${tg()!.initData}` };
+  if (browserSession) return { authorization: `Bearer ${browserSession}` };
+  throw new Error("Open this bill from the Ebun bot in Telegram.");
+}
+
+async function call<T>(path: string, init: { method?: string; body?: unknown } = {}, auth = true): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: init.method ?? "GET",
+    headers: { ...(init.body ? { "content-type": "application/json" } : {}), ...(auth ? authHeader() : {}) },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((body as { error?: string }).error ?? `Request failed (${res.status})`);
+  return body as T;
+}
+
+export async function startBrowserSession(linkToken: string) {
+  browserSession = (await call<{ token: string }>("/auth/link", { method: "POST", body: { token: linkToken } }, false)).token;
+}
+
+const ref = encodeURIComponent;
+export const fetchBill = (billRef: string) => call<Bill>(`/bills/${ref(billRef)}`);
+export const requestQuote = (billRef: string, wallet: string, inputMint: string) => call<Quote>(`/bills/${ref(billRef)}/quote`, { method: "POST", body: { wallet, inputMint } });
+export const submitSigned = (quoteId: string, signedTransaction: string) => call<{ signature: string }>(`/quotes/${ref(quoteId)}/submit`, { method: "POST", body: { signedTransaction } });
+export const confirmPayment = (quoteId: string) => call<{ status: "confirmed" | "pending" | "failed"; signature?: string }>(`/quotes/${ref(quoteId)}/confirm`, { method: "POST" });
