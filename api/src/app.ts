@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import { billPayers, getBill, upsertUser } from "./bills.js";
+import { claimable, getBill, getMembers, getSlots, upsertUser } from "./bills.js";
 import { AuthError, verifyInitData } from "./auth/telegram.js";
 import { HttpError } from "./errors.js";
 import { issueQuote } from "./quotes.js";
@@ -48,24 +48,28 @@ export function createApp(cfg: AppConfig) {
   app.get("/bills/:ref", requireAuth, async (c) => {
     const bill = await getBill(c.req.param("ref"));
     if (!bill) return c.json({ error: "Bill not found" }, 404);
-    const payers = await billPayers(bill.ref);
+    const me = c.get("userId");
+    const [slots, members] = await Promise.all([getSlots(bill.ref), getMembers(bill.ref)]);
     return c.json({
-      ref: bill.ref, amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status,
-      shares: bill.shares, shareAmount: bill.shareAmount, paidShares: payers.length,
-      youPaid: payers.some((p) => p.id === c.get("userId")),
+      ref: bill.ref, amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status, mode: bill.mode,
+      slots: slots.map((s) => ({ id: s.id, label: s.label, amount: s.amount, status: s.status, payerName: s.payerName, mine: s.payerId === me || s.userId === me, claimable: bill.status === "open" && claimable(s, me) })),
+      members: members.map((m) => m.name),
+      youPaid: slots.some((s) => s.payerId === me),
     });
   });
 
   app.get("/bills/:ref/tokens", requireAuth, async (c) => {
     const wallet = z.string().min(32).max(44).safeParse(c.req.query("wallet"));
     if (!wallet.success) return c.json({ error: "wallet required" }, 400);
-    return c.json({ tokens: await listPayableTokens({ billRef: c.req.param("ref"), wallet: wallet.data }) });
+    const slotId = z.coerce.number().int().positive().optional().safeParse(c.req.query("slot") || undefined);
+    if (!slotId.success) return c.json({ error: "bad slot" }, 400);
+    return c.json({ tokens: await listPayableTokens({ billRef: c.req.param("ref"), wallet: wallet.data, payerId: c.get("userId"), slotId: slotId.data }) });
   });
 
   app.post("/bills/:ref/quote", requireAuth, async (c) => {
-    const body = z.object({ wallet: z.string().min(32).max(44), inputMint: z.string().min(32).max(44) }).safeParse(await c.req.json().catch(() => null));
+    const body = z.object({ wallet: z.string().min(32).max(44), inputMint: z.string().min(32).max(44), slotId: z.number().int().positive().optional() }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "wallet and inputMint required" }, 400);
-    return c.json(await issueQuote({ billRef: c.req.param("ref"), payerId: c.get("userId"), payerWallet: body.data.wallet, inputMint: body.data.inputMint }));
+    return c.json(await issueQuote({ billRef: c.req.param("ref"), payerId: c.get("userId"), payerWallet: body.data.wallet, inputMint: body.data.inputMint, slotId: body.data.slotId }));
   });
 
   app.post("/quotes/:id/submit", requireAuth, async (c) => {

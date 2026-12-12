@@ -1,9 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { PublicKey } from "@solana/web3.js";
 import { db } from "./db.js";
+import { HttpError } from "./errors.js";
 
 export const CURRENCIES = ["NGN", "EUR", "GBP", "CAD", "AUD", "MYR", "PHP"] as const;
 export type Currency = (typeof CURRENCIES)[number];
+
+export type BillMode = "equal" | "custom" | "join";
+export type BillStatus = "collecting" | "open" | "paid" | "cancelled";
+export type SlotStatus = "open" | "pending" | "paid" | "covered";
 
 export interface Bill {
   ref: string;
@@ -12,25 +17,39 @@ export interface Bill {
   currency: Currency;
   note: string;
   merchantWallet: string | null;
-  status: "open" | "paid" | "cancelled";
-  shares: number;
-  /** What each person owes, rounded up to the cent so the shares always cover the total. */
-  shareAmount: number;
+  status: BillStatus;
+  mode: BillMode;
   chatId: number | null;
   messageId: number | null;
   createdAt: Date;
 }
 
+/** One amount owed by one person. */
+export interface Slot {
+  id: number;
+  billRef: string;
+  position: number;
+  label: string;
+  amount: number;
+  /** When set, only this person may pay it. */
+  userId: number | null;
+  status: SlotStatus;
+  payerId: number | null;
+  payerName: string | null;
+  claimedAt: Date | null;
+}
+
+export interface Member { id: number; name: string }
+
 interface Row {
   ref: string; creator_id: string; amount: string; currency: Currency; note: string;
-  merchant_wallet: string | null; status: Bill["status"]; created_at: Date;
-  shares: number; chat_id: string | null; message_id: string | null;
+  merchant_wallet: string | null; status: BillStatus; mode: BillMode; created_at: Date;
+  chat_id: string | null; message_id: string | null;
 }
 
 const toBill = (r: Row): Bill => ({
   ref: r.ref, creatorId: Number(r.creator_id), amount: Number(r.amount), currency: r.currency,
-  note: r.note, merchantWallet: r.merchant_wallet, status: r.status, createdAt: r.created_at,
-  shares: r.shares, shareAmount: Math.ceil((Number(r.amount) / r.shares) * 100 - 1e-9) / 100,
+  note: r.note, merchantWallet: r.merchant_wallet, status: r.status, mode: r.mode, createdAt: r.created_at,
   chatId: r.chat_id === null ? null : Number(r.chat_id), messageId: r.message_id === null ? null : Number(r.message_id),
 });
 
@@ -47,21 +66,84 @@ export async function setPayoutWallet(telegramId: number, address: string) {
   await db().query("update users set payout_wallet = $2 where telegram_id = $1", [telegramId, address]);
 }
 
+/** Round a share up to the cent so the shares always cover the total. */
+export const shareOf = (total: number, people: number) => Math.ceil((total / people) * 100 - 1e-9) / 100;
+
+export interface Allocation { name: string; amount: number; mine?: boolean }
+
+export interface NewBill {
+  creatorId: number;
+  currency: string;
+  amount?: number;
+  note?: string;
+  chatId?: number;
+  /** Equal split between this many people. */
+  shares?: number;
+  /** Custom split: an amount per person. The bill total is their sum. */
+  allocations?: Allocation[];
+  /** Join-first: people tap Join, then the host locks and the total is divided between them. */
+  collect?: boolean;
+  /** The host is one of the people splitting, so their own share counts as already paid. */
+  creatorIn?: boolean;
+}
+
 /** Validates everything itself: callers (including the LLM agent) are never trusted. */
-export async function createBill(input: { creatorId: number; amount: number; currency: string; note?: string; shares?: number; chatId?: number }): Promise<Bill> {
-  const shares = input.shares ?? 1;
-  if (!Number.isInteger(shares) || shares < 1 || shares > 50) throw new Error("A bill can be split between 1 and 50 people.");
+export async function createBill(input: NewBill): Promise<Bill> {
   const currency = input.currency.toUpperCase() as Currency;
-  if (!Number.isFinite(input.amount) || input.amount <= 0 || input.amount >= 1e12) throw new Error("Amount must be a positive number");
   if (!CURRENCIES.includes(currency)) throw new Error(`Unsupported currency. Use one of: ${CURRENCIES.join(", ")}`);
-  const wallet = (await db().query<{ payout_wallet: string | null }>("select payout_wallet from users where telegram_id = $1", [input.creatorId])).rows[0]?.payout_wallet;
-  if (!wallet) throw new Error("Set where you get paid first: send /wallet followed by your Solana address.");
+  const okAmount = (v: number) => Number.isFinite(v) && v > 0 && v < 1e12;
+
+  const user = (await db().query<{ payout_wallet: string | null; first_name: string | null; username: string | null }>(
+    "select payout_wallet, first_name, username from users where telegram_id = $1", [input.creatorId])).rows[0];
+  if (!user?.payout_wallet) throw new Error("Set where you get paid first: send /wallet followed by your Solana address.");
+  const hostName = user.first_name || user.username || "Host";
+
+  let mode: BillMode = "equal";
+  let total: number;
+  let slots: { label: string; amount: number; covered: boolean }[] = [];
+
+  if (input.allocations?.length) {
+    mode = "custom";
+    const a = input.allocations;
+    if (a.length < 2 || a.length > 50) throw new Error("A custom split needs between 2 and 50 people.");
+    for (const x of a) if (!okAmount(x.amount)) throw new Error(`The amount for ${x.name || "one person"} isn't valid.`);
+    if (a.filter((x) => x.mine).length > 1) throw new Error("Only one share can be yours.");
+    slots = a.map((x) => ({ label: (x.name || "").trim().slice(0, 40), amount: Math.round(x.amount * 100) / 100, covered: !!x.mine }));
+    total = Math.round(slots.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+    if (slots.every((x) => x.covered)) throw new Error("Someone other than you has to pay.");
+  } else {
+    if (!okAmount(input.amount ?? NaN)) throw new Error("Amount must be a positive number");
+    total = Math.round(input.amount! * 100) / 100;
+    if (input.collect) {
+      mode = "join";
+    } else {
+      const n = input.shares ?? 1;
+      if (!Number.isInteger(n) || n < 1 || n > 50) throw new Error("A bill can be split between 1 and 50 people.");
+      if (input.creatorIn && n < 2) throw new Error("To cover your own share, split between at least 2 people.");
+      const each = shareOf(total, n);
+      slots = Array.from({ length: n }, (_, i) => ({ label: input.creatorIn && i === 0 ? hostName : "", amount: each, covered: !!input.creatorIn && i === 0 }));
+    }
+  }
+
   const ref = randomBytes(6).toString("base64url");
-  const { rows } = await db().query<Row>(
-    `insert into bills (ref, creator_id, amount, currency, note, merchant_wallet, shares, chat_id) values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
-    [ref, input.creatorId, input.amount.toFixed(2), currency, (input.note ?? "").slice(0, 200), wallet, shares, input.chatId ?? null],
-  );
-  return toBill(rows[0]!);
+  const client = await db().connect();
+  try {
+    await client.query("begin");
+    const { rows } = await client.query<Row>(
+      `insert into bills (ref, creator_id, amount, currency, note, merchant_wallet, chat_id, mode, status)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *`,
+      [ref, input.creatorId, total.toFixed(2), currency, (input.note ?? "").slice(0, 200), user.payout_wallet, input.chatId ?? null, mode, mode === "join" ? "collecting" : "open"],
+    );
+    for (const [i, s] of slots.entries()) {
+      await client.query("insert into bill_slots (bill_ref, position, label, amount, status) values ($1, $2, $3, $4, $5)", [ref, i + 1, s.label, s.amount.toFixed(2), s.covered ? "covered" : "open"]);
+    }
+    if (mode === "join" && input.creatorIn) await client.query("insert into bill_members (bill_ref, user_id) values ($1, $2)", [ref, input.creatorId]);
+    await client.query("commit");
+    return toBill(rows[0]!);
+  } catch (e) {
+    await client.query("rollback");
+    throw e;
+  } finally { client.release(); }
 }
 
 export async function getBill(ref: string): Promise<Bill | undefined> {
@@ -73,12 +155,107 @@ export async function setBillMessage(ref: string, chatId: number, messageId: num
   await db().query("update bills set chat_id = $2, message_id = $3 where ref = $1", [ref, chatId, messageId]);
 }
 
-export interface Payer { id: number; name: string }
+export async function getSlots(ref: string): Promise<Slot[]> {
+  const { rows } = await db().query<{
+    id: number; bill_ref: string; position: number; label: string; amount: string; user_id: string | null; status: SlotStatus;
+    claimed_at: Date | null; payer_id: string | null; first_name: string | null; username: string | null;
+  }>(
+    `select s.*, q.payer_id, u.first_name, u.username from bill_slots s
+       left join quotes q on q.slot_id = s.id and q.status = 'confirmed'
+       left join users u on u.telegram_id = q.payer_id
+      where s.bill_ref = $1 order by s.position`, [ref]);
+  return rows.map((r) => ({
+    id: r.id, billRef: r.bill_ref, position: r.position, label: r.label, amount: Number(r.amount),
+    userId: r.user_id === null ? null : Number(r.user_id), status: r.status, claimedAt: r.claimed_at,
+    payerId: r.payer_id === null ? null : Number(r.payer_id), payerName: r.first_name || r.username || (r.payer_id ? "Someone" : null),
+  }));
+}
 
-/** Who has paid their share so far, oldest first. */
-export async function billPayers(ref: string): Promise<Payer[]> {
-  const { rows } = await db().query<{ id: string; username: string | null; first_name: string | null }>(
-    `select u.telegram_id as id, u.username, u.first_name from quotes q join users u on u.telegram_id = q.payer_id
-     where q.bill_ref = $1 and q.status = 'confirmed' order by q.created_at`, [ref]);
+export async function getMembers(ref: string): Promise<Member[]> {
+  const { rows } = await db().query<{ id: string; first_name: string | null; username: string | null }>(
+    `select u.telegram_id as id, u.first_name, u.username from bill_members m join users u on u.telegram_id = m.user_id
+      where m.bill_ref = $1 order by m.joined_at`, [ref]);
   return rows.map((r) => ({ id: Number(r.id), name: r.first_name || r.username || "Someone" }));
+}
+
+/** A pending claim older than this is treated as abandoned: the transaction's blockhash is long dead. */
+const CLAIM_TIMEOUT_MS = 3 * 60_000;
+
+/** Can this person pay this slot right now? */
+export function claimable(s: Slot, userId: number): boolean {
+  const free = s.status === "open" || (s.status === "pending" && !!s.claimedAt && Date.now() - s.claimedAt.getTime() > CLAIM_TIMEOUT_MS);
+  return free && (s.userId === null || s.userId === userId);
+}
+
+/** Work out which slot a payer is paying. Equal and join splits pick it for them; custom splits need them to choose. */
+export async function pickSlot(ref: string, payerId: number, slotId?: number): Promise<{ bill: Bill; slot: Slot }> {
+  const bill = await getBill(ref);
+  if (!bill) throw new HttpError(404, "Bill not found.");
+  if (bill.status === "collecting") throw new HttpError(409, "The host hasn't locked the split yet.");
+  if (bill.status !== "open") throw new HttpError(409, "This bill is already settled.");
+  const slots = await getSlots(ref);
+  if (slots.some((s) => s.payerId === payerId)) throw new HttpError(409, "You've already paid your share of this bill.");
+
+  const options = slots.filter((s) => claimable(s, payerId));
+  let slot: Slot | undefined;
+  if (slotId !== undefined) {
+    slot = options.find((s) => s.id === slotId);
+    if (!slot) throw new HttpError(409, "That share isn't available any more.");
+  } else if (bill.mode === "custom" && options.length !== 1) {
+    throw new HttpError(400, "Choose which share is yours.");
+  } else {
+    slot = options.find((s) => s.userId === payerId) ?? options[0];
+    if (!slot) throw new HttpError(409, bill.mode === "join" ? "You didn't join this split." : "Every share has been taken.");
+  }
+  return { bill, slot };
+}
+
+/** Atomically take a slot for a payment about to be broadcast. False if someone else got there first. */
+export async function claimSlot(slotId: number, payerId: number): Promise<boolean> {
+  const r = await db().query(
+    `update bill_slots set status = 'pending', claimed_at = now()
+      where id = $1 and (user_id is null or user_id = $2)
+        and (status = 'open' or (status = 'pending' and claimed_at < now() - ($3 || ' milliseconds')::interval))`,
+    [slotId, payerId, String(CLAIM_TIMEOUT_MS)]);
+  return (r.rowCount ?? 0) > 0;
+}
+
+export async function releaseSlot(slotId: number) {
+  await db().query("update bill_slots set status = 'open', claimed_at = null where id = $1 and status = 'pending'", [slotId]);
+}
+
+export async function joinBill(ref: string, userId: number): Promise<boolean> {
+  const open = await db().query("select 1 from bills where ref = $1 and status = 'collecting'", [ref]);
+  if (!open.rowCount) return false;
+  await db().query("insert into bill_members (bill_ref, user_id) values ($1, $2) on conflict do nothing", [ref, userId]);
+  return true;
+}
+
+/** The host locks a join-first split: the total is divided between whoever joined, one slot each. */
+export async function lockBill(ref: string, userId: number): Promise<Bill> {
+  const client = await db().connect();
+  try {
+    await client.query("begin");
+    const b = (await client.query<Row>("select * from bills where ref = $1 for update", [ref])).rows[0];
+    if (!b) throw new Error("Bill not found.");
+    if (Number(b.creator_id) !== userId) throw new Error("Only the person who made this bill can lock it.");
+    if (b.status !== "collecting") throw new Error("This split is already locked.");
+    const members = (await client.query<{ user_id: string; first_name: string | null; username: string | null }>(
+      `select m.user_id, u.first_name, u.username from bill_members m join users u on u.telegram_id = m.user_id where m.bill_ref = $1 order by m.joined_at`, [ref])).rows;
+    const others = members.filter((m) => Number(m.user_id) !== userId).length;
+    if (others < 1) throw new Error("Nobody has joined yet. Ask people to tap Join.");
+    const each = shareOf(Number(b.amount), members.length);
+    for (const [i, m] of members.entries()) {
+      const host = Number(m.user_id) === userId;
+      await client.query(
+        "insert into bill_slots (bill_ref, position, label, amount, user_id, status) values ($1, $2, $3, $4, $5, $6)",
+        [ref, i + 1, m.first_name || m.username || "Someone", each.toFixed(2), m.user_id, host ? "covered" : "open"]);
+    }
+    const out = await client.query<Row>("update bills set status = 'open' where ref = $1 returning *", [ref]);
+    await client.query("commit");
+    return toBill(out.rows[0]!);
+  } catch (e) {
+    await client.query("rollback");
+    throw e;
+  } finally { client.release(); }
 }

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { db } from "./db.js";
-import { billPayers, getBill } from "./bills.js";
+import { pickSlot } from "./bills.js";
 import { env } from "./env.js";
 import { HttpError } from "./errors.js";
 import { tokenInfo, tokenSafety, usdPerFiat } from "./coingecko.js";
@@ -37,15 +37,12 @@ async function sizeComputeBudget(payer: PublicKey, blockhash: string, instructio
   return Math.min(1_400_000, Math.ceil((sim.value.unitsConsumed ?? 400_000) * 1.2));
 }
 
-export async function issueQuote(a: { billRef: string; payerId: number; payerWallet: string; inputMint: string }): Promise<Quote> {
+export async function issueQuote(a: { billRef: string; payerId: number; payerWallet: string; inputMint: string; slotId?: number }): Promise<Quote> {
   const e = env();
   const payer = parsePublicKey(a.payerWallet, "wallet");
   const inMint = parsePublicKey(a.inputMint, "token");
 
-  const bill = await getBill(a.billRef);
-  if (!bill) throw new HttpError(404, "Bill not found.");
-  if (bill.status !== "open") throw new HttpError(409, "This bill is already settled.");
-  if ((await billPayers(bill.ref)).some((p) => p.id === a.payerId)) throw new HttpError(409, "You've already paid your share of this bill.");
+  const { bill, slot } = await pickSlot(a.billRef, a.payerId, a.slotId);
   if (!bill.merchantWallet) throw new HttpError(409, "The merchant hasn't set a payout wallet yet.");
 
   const usdc = new PublicKey(e.USDC_MINT);
@@ -56,7 +53,7 @@ export async function issueQuote(a: { billRef: string; payerId: number; payerWal
   const [fx, info] = await Promise.all([usdPerFiat(bill.currency), tokenInfo(direct ? [usdc.toBase58()] : [usdc.toBase58(), inMint.toBase58()])]);
   const usdcUsd = info[usdc.toBase58()]?.priceUsd;
   if (!usdcUsd) throw new HttpError(502, "Prices are unavailable right now. Try again shortly.");
-  const required = usdcRequired(bill.shareAmount, fx, usdcUsd);
+  const required = usdcRequired(slot.amount, fx, usdcUsd);
 
   const quoteId = randomBytes(9).toString("base64url");
   const createAta = ensureMerchantAta(payer, merchantAta, merchant, usdc);
@@ -110,9 +107,9 @@ export async function issueQuote(a: { billRef: string; payerId: number; payerWal
 
   const expiresAt = new Date(Date.now() + e.QUOTE_TTL_SECONDS * 1000);
   await db().query(
-    `insert into quotes (id, bill_ref, payer_id, payer_wallet, input_mint, in_amount, usdc_required, min_out, merchant_wallet, message_b64, expires_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [quoteId, bill.ref, a.payerId, payer.toBase58(), inMint.toBase58(), inAmount.toString(), required.toString(), minOut.toString(), merchant.toBase58(), Buffer.from(tx.message.serialize()).toString("base64"), expiresAt],
+    `insert into quotes (id, slot_id, bill_ref, payer_id, payer_wallet, input_mint, in_amount, usdc_required, min_out, merchant_wallet, message_b64, expires_at)
+     values ($1,$12,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [quoteId, bill.ref, a.payerId, payer.toBase58(), inMint.toBase58(), inAmount.toString(), required.toString(), minOut.toString(), merchant.toBase58(), Buffer.from(tx.message.serialize()).toString("base64"), expiresAt, slot.id],
   );
 
   return {

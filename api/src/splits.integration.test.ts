@@ -1,0 +1,84 @@
+// Runs against a throwaway Postgres with all migrations applied: TEST_DATABASE_URL=postgresql://... npm test
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const url = process.env.TEST_DATABASE_URL;
+if (url) process.env.DATABASE_URL = url;
+const skip = url ? false : "set TEST_DATABASE_URL to run the database tests";
+
+const bills = await import("./bills.js");
+const { db } = await import("./db.js");
+
+const HOST = 101, ADA = 102, TUNDE = 103, STRANGER = 104;
+const WALLET = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+
+test.before(async () => {
+  if (skip) return;
+  for (const [id, name] of [[HOST, "Host"], [ADA, "Ada"], [TUNDE, "Tunde"], [STRANGER, "Stranger"]] as const) await bills.upsertUser({ id, firstName: name });
+  await bills.setPayoutWallet(HOST, WALLET);
+});
+test.after(async () => { if (!skip) await db().end(); });
+
+test("equal split with the host in: their share is covered, the rest are open", { skip }, async () => {
+  const b = await bills.createBill({ creatorId: HOST, amount: 60000, currency: "NGN", shares: 4, creatorIn: true });
+  const slots = await bills.getSlots(b.ref);
+  assert.deepEqual(slots.map((s) => s.status), ["covered", "open", "open", "open"]);
+  assert.ok(slots.every((s) => s.amount === 15000));
+  assert.equal(b.status, "open");
+});
+
+test("a share can only be taken by one payer, and is freed when the payment fails", { skip }, async () => {
+  const b = await bills.createBill({ creatorId: HOST, amount: 300, currency: "EUR", shares: 3 });
+  const { slot } = await bills.pickSlot(b.ref, ADA);
+  assert.equal(await bills.claimSlot(slot.id, ADA), true);
+  assert.equal(await bills.claimSlot(slot.id, TUNDE), false, "second payer must be refused");
+  // Tunde is offered a different slot, not Ada's pending one.
+  assert.notEqual((await bills.pickSlot(b.ref, TUNDE)).slot.id, slot.id);
+  await bills.releaseSlot(slot.id);
+  assert.equal(await bills.claimSlot(slot.id, TUNDE), true);
+});
+
+test("a custom split needs you to choose your share, and the host's own share is covered", { skip }, async () => {
+  const b = await bills.createBill({
+    creatorId: HOST, currency: "GBP",
+    allocations: [{ name: "Ada", amount: 25 }, { name: "Tunde", amount: 15 }, { name: "Me", amount: 20, mine: true }],
+  });
+  assert.equal(b.amount, 60);
+  const slots = await bills.getSlots(b.ref);
+  assert.deepEqual(slots.map((s) => s.status), ["open", "open", "covered"]);
+  await assert.rejects(bills.pickSlot(b.ref, ADA), /Choose which share/);
+  const tunde = slots[1]!;
+  assert.equal((await bills.pickSlot(b.ref, ADA, tunde.id)).slot.amount, 15);
+  await assert.rejects(bills.pickSlot(b.ref, ADA, slots[2]!.id), /isn't available/);
+});
+
+test("join first: nobody can pay until the host locks, then only people who joined can", { skip }, async () => {
+  const b = await bills.createBill({ creatorId: HOST, amount: 90, currency: "CAD", collect: true, creatorIn: true });
+  assert.equal(b.status, "collecting");
+  await assert.rejects(bills.pickSlot(b.ref, ADA), /hasn't locked/);
+  await assert.rejects(bills.lockBill(b.ref, HOST), /Nobody has joined/);
+  assert.equal(await bills.joinBill(b.ref, ADA), true);
+  assert.equal(await bills.joinBill(b.ref, ADA), true, "joining twice is harmless");
+  assert.equal(await bills.joinBill(b.ref, TUNDE), true);
+  await assert.rejects(bills.lockBill(b.ref, ADA), /Only the person who made/);
+
+  const locked = await bills.lockBill(b.ref, HOST);
+  assert.equal(locked.status, "open");
+  const slots = await bills.getSlots(b.ref);
+  assert.equal(slots.length, 3);
+  assert.ok(slots.every((s) => s.amount === 30));
+  assert.equal(slots.find((s) => s.userId === HOST)!.status, "covered");
+
+  assert.equal(await bills.joinBill(b.ref, STRANGER), false, "joining after the lock is refused");
+  await assert.rejects(bills.pickSlot(b.ref, STRANGER), /didn't join/);
+  assert.equal((await bills.pickSlot(b.ref, ADA)).slot.userId, ADA);
+  await assert.rejects(bills.lockBill(b.ref, HOST), /already locked/);
+});
+
+test("bad splits are refused", { skip }, async () => {
+  await assert.rejects(bills.createBill({ creatorId: HOST, amount: 100, currency: "NGN", shares: 1, creatorIn: true }), /at least 2/);
+  await assert.rejects(bills.createBill({ creatorId: HOST, amount: 100, currency: "NGN", shares: 51 }), /between 1 and 50/);
+  await assert.rejects(bills.createBill({ creatorId: HOST, currency: "NGN", allocations: [{ name: "A", amount: 5, mine: true }, { name: "B", amount: 0 }] }), /isn't valid/);
+  await assert.rejects(bills.createBill({ creatorId: HOST, currency: "NGN", allocations: [{ name: "A", amount: 5, mine: true }, { name: "B", amount: 5, mine: true }] }), /Only one share/);
+  await assert.rejects(bills.createBill({ creatorId: 999, amount: 10, currency: "NGN" }), /Set where you get paid/);
+});

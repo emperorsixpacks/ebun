@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { getBill } from "./bills.js";
+import { pickSlot } from "./bills.js";
 import { tokenSafety, tokensData, usdPerFiat } from "./coingecko.js";
 import { env } from "./env.js";
 import { HttpError } from "./errors.js";
@@ -43,14 +43,13 @@ async function holdings(owner: PublicKey): Promise<Map<string, bigint>> {
 }
 
 /** The wallet's tokens that could pay this bill, cheapest first, with risky or unusable ones blocked and explained. */
-export async function listPayableTokens(a: { billRef: string; wallet: string }): Promise<PayableToken[]> {
+export async function listPayableTokens(a: { billRef: string; wallet: string; payerId: number; slotId?: number }): Promise<PayableToken[]> {
   const e = env();
   const owner = parsePublicKey(a.wallet, "wallet");
-  const bill = await getBill(a.billRef);
-  if (!bill) throw new HttpError(404, "Bill not found.");
+  const { bill, slot } = await pickSlot(a.billRef, a.payerId, a.slotId);
 
   const [fx, held] = await Promise.all([usdPerFiat(bill.currency), holdings(owner)]);
-  const requiredUsd = bill.shareAmount * fx;
+  const requiredUsd = slot.amount * fx;
   const mints = [...new Set([e.USDC_MINT, ...held.keys()])].slice(0, 60);
   const data = await tokensData(mints);
   const usdcUsd = data[e.USDC_MINT]?.priceUsd;

@@ -1,27 +1,56 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { billCard } from "./card.js";
-import type { Bill } from "./bills.js";
+import { billCard, cardKeyboard } from "./card.js";
+import { claimable, shareOf, type Bill, type Slot } from "./bills.js";
 
 const bill = (o: Partial<Bill> = {}): Bill => ({
-  ref: "r", creatorId: 1, amount: 60000, currency: "NGN", note: "Dinner", merchantWallet: "w", status: "open",
-  shares: 4, shareAmount: 15000, chatId: null, messageId: null, createdAt: new Date(), ...o,
+  ref: "r", creatorId: 1, amount: 60000, currency: "NGN", note: "Dinner", merchantWallet: "w", status: "open", mode: "equal",
+  chatId: null, messageId: null, createdAt: new Date(), ...o,
+});
+const slot = (position: number, o: Partial<Slot> = {}): Slot => ({
+  id: position, billRef: "r", position, label: "", amount: 15000, userId: null, status: "open", payerId: null, payerName: null, claimedAt: null, ...o,
 });
 
-test("a split card shows each share and how many have paid", () => {
-  const text = billCard(bill(), [{ id: 1, name: "Ada" }, { id: 2, name: "Tunde" }]);
+test("an equal split shows each share and how many have paid, counting the host's own share", () => {
+  const slots = [slot(1, { status: "covered", label: "Ada" }), slot(2, { status: "paid", payerName: "Tunde", payerId: 2 }), slot(3), slot(4)];
+  const text = billCard(bill(), slots);
   assert.match(text, /split 4 ways: 15,000 each/);
   assert.match(text, /✅✅⬜⬜ {2}2 of 4 paid/);
   assert.match(text, /Paid: Ada, Tunde/);
 });
 
-test("a finished split says everyone paid, and the bar never overflows", () => {
-  const four = [1, 2, 3, 4, 5].map((id) => ({ id, name: `P${id}` }));
-  const text = billCard(bill({ status: "paid" }), four);
-  assert.match(text, /4 of 4 paid/);
-  assert.match(text, /All paid/);
+test("a custom split lists each person with their own amount", () => {
+  const slots = [slot(1, { label: "Ada", amount: 25000, status: "paid", payerName: "Ada" }), slot(2, { label: "Bola", amount: 15000 }), slot(3, { label: "Me", amount: 20000, status: "covered" })];
+  const text = billCard(bill({ mode: "custom" }), slots);
+  assert.match(text, /✅ Ada: 25,000/);
+  assert.match(text, /⬜ Bola: 15,000/);
+  assert.match(text, /✅ Me: 20,000 \(host\)/);
+  assert.match(text, /2 of 3 paid/);
 });
 
-test("a single-payer bill keeps the simple card", () => {
-  assert.match(billCard(bill({ shares: 1, shareAmount: 60000 }), []), /Waiting for payment/);
+test("a join-first bill shows who is in and offers Join and Lock", () => {
+  const b = bill({ status: "collecting", mode: "join" });
+  assert.match(billCard(b, [], [{ id: 1, name: "Ada" }, { id: 2, name: "Tunde" }]), /In \(2\): Ada, Tunde/);
+  assert.deepEqual(cardKeyboard(b, "bot")[0]!.map((x) => x.text), ["Join", "Lock & split"]);
+});
+
+test("an open bill links into the bot and a finished one has no buttons", () => {
+  assert.equal(cardKeyboard(bill(), "ebun_bot")[0]![0]!.text, "Pay my share");
+  assert.deepEqual(cardKeyboard(bill({ status: "paid" }), "bot"), []);
+  assert.match(billCard(bill({ status: "paid" }), [slot(1, { status: "paid" }), slot(2, { status: "paid" })]), /All paid/);
+});
+
+test("shares round up to the cent so they always cover the total", () => {
+  assert.equal(shareOf(100, 3), 33.34);
+  assert.equal(shareOf(60000, 4), 15000);
+  assert.ok(shareOf(100, 3) * 3 >= 100);
+});
+
+test("only the right person can take a slot, and abandoned claims free themselves", () => {
+  assert.equal(claimable(slot(1), 5), true);
+  assert.equal(claimable(slot(1, { userId: 9 }), 5), false);
+  assert.equal(claimable(slot(1, { userId: 5 }), 5), true);
+  assert.equal(claimable(slot(1, { status: "paid" }), 5), false);
+  assert.equal(claimable(slot(1, { status: "pending", claimedAt: new Date() }), 5), false);
+  assert.equal(claimable(slot(1, { status: "pending", claimedAt: new Date(Date.now() - 10 * 60_000) }), 5), true);
 });
