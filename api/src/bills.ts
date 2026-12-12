@@ -303,3 +303,9 @@ export async function hasPayoutWallet(userId: number): Promise<boolean> {
   const { rows } = await db().query<{ payout_wallet: string | null }>("select payout_wallet from users where telegram_id = $1", [userId]);
   return !!rows[0]?.payout_wallet;
 }
+
+/** How a person is shown to others: first name, else @username. */
+export async function nameOf(userId: number): Promise<string> {
+  const { rows } = await db().query<{ first_name: string | null; username: string | null }>("select first_name, username from users where telegram_id = $1", [userId]);
+  return rows[0]?.first_name || (rows[0]?.username ? `@${rows[0].username}` : "") || "Someone";
+}

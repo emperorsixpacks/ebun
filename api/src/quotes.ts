@@ -22,6 +22,8 @@ export interface Quote {
   usdcRequired: string;
   minOut: string;
   priceImpactPct: number;
+  /** The most the price may move against the payer before the swap refuses to run. 0 for a plain USDC transfer. */
+  slippageBps: number;
   fx: { currency: string; usdPerUnit: number };
 }
 
@@ -115,7 +117,7 @@ export async function issueQuote(a: { billRef: string; payerId: number; payerWal
   return {
     quoteId, transaction: Buffer.from(tx.serialize()).toString("base64"), expiresAt: expiresAt.toISOString(), ttlSeconds: e.QUOTE_TTL_SECONDS,
     input: { mint: inMint.toBase58(), amount: inAmount.toString(), decimals }, usdcRequired: required.toString(), minOut: minOut.toString(),
-    priceImpactPct: impact, fx: { currency: bill.currency, usdPerUnit: fx },
+    priceImpactPct: impact, slippageBps: direct ? 0 : e.SLIPPAGE_BPS, fx: { currency: bill.currency, usdPerUnit: fx },
   };
 }
 
