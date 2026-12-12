@@ -17,6 +17,8 @@ export interface Bill {
   currency: Currency;
   note: string;
   merchantWallet: string | null;
+  /** True when the money goes to a wallet other than the creator's own. */
+  paysOther: boolean;
   status: BillStatus;
   mode: BillMode;
   chatId: number | null;
@@ -47,12 +49,12 @@ export interface Member { id: number; name: string }
 interface Row {
   ref: string; creator_id: string; amount: string; currency: Currency; note: string;
   merchant_wallet: string | null; status: BillStatus; mode: BillMode; created_at: Date;
-  chat_id: string | null; message_id: string | null; inline_message_id: string | null;
+  chat_id: string | null; message_id: string | null; inline_message_id: string | null; pays_other: boolean;
 }
 
 const toBill = (r: Row): Bill => ({
   ref: r.ref, creatorId: Number(r.creator_id), amount: Number(r.amount), currency: r.currency,
-  note: r.note, merchantWallet: r.merchant_wallet, status: r.status, mode: r.mode, createdAt: r.created_at,
+  note: r.note, merchantWallet: r.merchant_wallet, paysOther: r.pays_other, status: r.status, mode: r.mode, createdAt: r.created_at,
   chatId: r.chat_id === null ? null : Number(r.chat_id), messageId: r.message_id === null ? null : Number(r.message_id), inlineMessageId: r.inline_message_id,
 });
 
@@ -85,6 +87,8 @@ export interface NewBill {
   note?: string;
   chatId?: number;
   inlineMessageId?: string;
+  /** Pay out to this wallet instead of the creator's own. The creator then needn't have set one. */
+  payTo?: string;
   /** Equal split between this many people. */
   shares?: number;
   /** Custom split: an amount per person. The bill total is their sum. */
@@ -105,8 +109,14 @@ export async function createBill(input: NewBill): Promise<Bill> {
 
   const user = (await db().query<{ payout_wallet: string | null; first_name: string | null; username: string | null }>(
     "select payout_wallet, first_name, username from users where telegram_id = $1", [input.creatorId])).rows[0];
-  if (!user?.payout_wallet) throw new Error("Set where you get paid first: send /wallet followed by your Solana address.");
-  const hostName = user.first_name || user.username || "Host";
+  let wallet = user?.payout_wallet ?? null;
+  const paysOther = !!input.payTo;
+  if (input.payTo) {
+    try { new PublicKey(input.payTo.trim()); } catch { throw new Error("That wallet address isn't a valid Solana address."); }
+    wallet = input.payTo.trim();
+  }
+  if (!wallet) throw new Error("Set where you get paid first: send /wallet followed by your Solana address, or say which wallet to pay, e.g. “to 9WzD…”.");
+  const hostName = user?.first_name || user?.username || "Host";
 
   let mode: BillMode = "equal";
   let total: number;
@@ -154,9 +164,9 @@ export async function createBill(input: NewBill): Promise<Bill> {
   try {
     await client.query("begin");
     const { rows } = await client.query<Row>(
-      `insert into bills (ref, creator_id, amount, currency, note, merchant_wallet, chat_id, mode, status, inline_message_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
-      [ref, input.creatorId, total.toFixed(2), currency, (input.note ?? "").slice(0, 200), user.payout_wallet, input.chatId ?? null, mode, mode === "join" ? "collecting" : "open", input.inlineMessageId ?? null],
+      `insert into bills (ref, creator_id, amount, currency, note, merchant_wallet, chat_id, mode, status, inline_message_id, pays_other)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning *`,
+      [ref, input.creatorId, total.toFixed(2), currency, (input.note ?? "").slice(0, 200), wallet, input.chatId ?? null, mode, mode === "join" ? "collecting" : "open", input.inlineMessageId ?? null, paysOther],
     );
     for (const t of targets) if (t.userId) {
       await client.query("insert into users (telegram_id, first_name) values ($1, $2) on conflict (telegram_id) do nothing", [t.userId, t.name]);
@@ -309,3 +319,6 @@ export async function nameOf(userId: number): Promise<string> {
   const { rows } = await db().query<{ first_name: string | null; username: string | null }>("select first_name, username from users where telegram_id = $1", [userId]);
   return rows[0]?.first_name || (rows[0]?.username ? `@${rows[0].username}` : "") || "Someone";
 }
+
+/** 9WzD…AWWM: enough to recognise a wallet without printing all 44 characters. */
+export const shortAddress = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;

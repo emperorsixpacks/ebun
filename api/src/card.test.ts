@@ -4,7 +4,7 @@ import { billCard, cardKeyboard, reserved } from "./card.js";
 import { claimable, shareOf, type Bill, type Slot } from "./bills.js";
 
 const bill = (o: Partial<Bill> = {}): Bill => ({
-  ref: "r", creatorId: 1, amount: 60000, currency: "NGN", note: "Dinner", merchantWallet: "w", status: "open", mode: "equal",
+  ref: "r", creatorId: 1, amount: 60000, currency: "NGN", note: "Dinner", merchantWallet: "w", paysOther: false, status: "open", mode: "equal",
   chatId: null, messageId: null, inlineMessageId: null, createdAt: new Date(), ...o,
 });
 const slot = (position: number, o: Partial<Slot> = {}): Slot => ({
@@ -82,4 +82,10 @@ test("the Pay button checks the person pressing it when shares are reserved, and
   assert.deepEqual(cardKeyboard(bill(), "bot", reservedSlots)[0], [{ text: "Pay my share", callback_data: "pay:r" }]);
   assert.match((cardKeyboard(bill(), "bot", [slot(1), slot(2)])[0]![0] as { url: string }).url, /^https:\/\/t\.me\/bot\?start=r$/);
   assert.equal(reserved([slot(1, { username: "adaeze", status: "paid" })]), false, "a paid share no longer needs the check");
+});
+
+test("a bill that pays a different wallet says so on the card", () => {
+  const b = bill({ paysOther: true, merchantWallet: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM" });
+  assert.match(billCard(b, [slot(1), slot(2)]), /Paid out to wallet 9WzD…AWWM/);
+  assert.doesNotMatch(billCard(bill(), [slot(1), slot(2)]), /Paid out to/);
 });

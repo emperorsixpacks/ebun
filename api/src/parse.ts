@@ -1,6 +1,6 @@
 import { CURRENCIES } from "./bills.js";
 
-export interface InlineBill { amount: number; currency: string; note: string; shares?: number; collect?: boolean; targets?: string[] }
+export interface InlineBill { amount: number; currency: string; note: string; shares?: number; collect?: boolean; targets?: string[]; payTo?: string }
 
 const WORDS: [RegExp, (m: RegExpMatchArray) => Partial<InlineBill>][] = [
   [/\b(?:split(?: between| into)?\s+(\d{1,2})(?:\s+ways?)?|(\d{1,2})\s+ways?)\b/i, (m) => ({ shares: Number(m[1] ?? m[2]) })],
@@ -25,6 +25,9 @@ export function parseInlineBill(query: string): InlineBill | { error: string } |
   if (!Number.isFinite(amount) || amount <= 0 || amount >= 1e12) return { error: "That amount isn't valid" };
 
   let note = m[4] ?? "";
+  // "to <wallet address>": the money goes there instead of to whoever is making the bill.
+  const payTo = note.match(/\bto\s+([1-9A-HJ-NP-Za-km-z]{32,44})\b/);
+  if (payTo) note = note.replace(payTo[0], " ");
   // @names in the text are the people to charge; nobody else can pay.
   const tagged = [...new Set([...note.matchAll(/@([A-Za-z0-9_]{4,32})\b/g)].map((x) => x[1]!.toLowerCase()))];
   note = note.replace(/@[A-Za-z0-9_]{4,32}\b/g, " ");
@@ -35,6 +38,7 @@ export function parseInlineBill(query: string): InlineBill | { error: string } |
   }
   if (out.shares !== undefined && (out.shares < 2 || out.shares > 50)) return { error: "Split between 2 and 50 people" };
   if (out.shares !== undefined && out.collect) delete out.shares;
+  if (payTo) out.payTo = payTo[1];
   if (tagged.length) { out.targets = tagged; delete out.collect; delete out.shares; }
   out.note = note.replace(/\s+/g, " ").trim().slice(0, 200);
   return out;

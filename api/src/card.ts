@@ -1,4 +1,4 @@
-import { getBill, getMembers, getSlots, type Bill, type Member, type Slot } from "./bills.js";
+import { getBill, getMembers, getSlots, shortAddress, type Bill, type Member, type Slot } from "./bills.js";
 import { env } from "./env.js";
 
 const n = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -7,7 +7,9 @@ const done = (s: Slot) => s.status === "paid" || s.status === "covered";
 /** The text of a bill message: the total, then who has paid and who still owes. */
 export function billCard(bill: Bill, slots: Slot[], members: Member[] = []): string {
   const title = bill.note || "Payment request";
-  const total = `${n(bill.amount)} ${bill.currency}`;
+  // When the money goes somewhere other than the creator, say where, so nobody is surprised.
+  const to = bill.paysOther && bill.merchantWallet ? `\nPaid out to wallet ${shortAddress(bill.merchantWallet)}` : "";
+  const total = `${n(bill.amount)} ${bill.currency}${to}`;
 
   if (bill.status === "collecting") {
     const who = members.length ? members.map((m) => m.name).join(", ") : "nobody yet";

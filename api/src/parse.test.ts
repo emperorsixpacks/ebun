@@ -33,3 +33,9 @@ test("@names are the only people charged, and are taken out of the note", () => 
   assert.deepEqual(parseInlineBill("40000 NGN dinner @adaeze @Tunde_99 thanks"), { amount: 40000, currency: "NGN", note: "dinner thanks", targets: ["adaeze", "tunde_99"] });
   assert.equal((parseInlineBill("40000 NGN dinner split 4 @adaeze") as { shares?: number }).shares, undefined, "tags win over a headcount");
 });
+
+test("\"to <wallet>\" sends the money to that wallet and is taken out of the note", () => {
+  const w = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+  assert.deepEqual(parseInlineBill(`60000 NGN dinner split 4 to ${w}`), { amount: 60000, currency: "NGN", note: "dinner", shares: 4, payTo: w });
+  assert.equal((parseInlineBill("60000 NGN going to the cinema") as { payTo?: string }).payTo, undefined, "ordinary words are not a wallet");
+});

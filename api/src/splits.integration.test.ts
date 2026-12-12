@@ -119,3 +119,20 @@ test("in a custom split, @username names and tagged names reserve that person's 
   assert.equal(slots[0]!.username, "bola_x");
   assert.equal(slots[1]!.username, null);
 });
+
+test("a friend organising a split can pay out to another wallet, even without having set their own", { skip }, async () => {
+  const other = "So11111111111111111111111111111111111111112";
+  // STRANGER never set a payout wallet.
+  const b = await bills.createBill({ creatorId: STRANGER, amount: 90000, currency: "NGN", note: "restaurant", shares: 3, payTo: other });
+  assert.equal(b.paysOther, true);
+  assert.equal(b.merchantWallet, other);
+  assert.equal((await bills.getBill(b.ref))!.merchantWallet, other);
+  // Without payTo and without their own wallet it is still refused.
+  await assert.rejects(bills.createBill({ creatorId: STRANGER, amount: 10, currency: "NGN" }), /Set where you get paid/);
+  // A creator who does have a wallet is not marked as paying someone else.
+  assert.equal((await bills.createBill({ creatorId: HOST, amount: 10, currency: "NGN" })).paysOther, false);
+});
+
+test("a pay-to address must be a real Solana address", { skip }, async () => {
+  await assert.rejects(bills.createBill({ creatorId: HOST, amount: 10, currency: "NGN", payTo: "not-a-wallet" }), /isn't a valid Solana address/);
+});

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import { claimable, getBill, getMembers, getSlots, nameOf, upsertUser, usernameOf } from "./bills.js";
+import { claimable, getBill, getMembers, getSlots, nameOf, shortAddress, upsertUser, usernameOf } from "./bills.js";
 import { AuthError, verifyInitData } from "./auth/telegram.js";
 import { HttpError } from "./errors.js";
 import { issueQuote } from "./quotes.js";
@@ -52,7 +52,10 @@ export function createApp(cfg: AppConfig) {
     const myName = await usernameOf(me);
     const [slots, members, creatorName] = await Promise.all([getSlots(bill.ref), getMembers(bill.ref), nameOf(bill.creatorId)]);
     return c.json({
-      ref: bill.ref, creatorName, amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status, mode: bill.mode,
+      ref: bill.ref, creatorName,
+      // Who gets the money. Usually the creator, but a bill can pay out to any wallet.
+      recipient: bill.paysOther && bill.merchantWallet ? { name: `Wallet ${shortAddress(bill.merchantWallet)}`, address: shortAddress(bill.merchantWallet), isCreator: false } : { name: creatorName, isCreator: true },
+      amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status, mode: bill.mode,
       slots: slots.map((s) => ({ id: s.id, label: s.label, amount: s.amount, status: s.status, payerName: s.payerName, mine: s.payerId === me || s.userId === me || (!!s.username && !!myName && s.username === myName.toLowerCase()), claimable: bill.status === "open" && claimable(s, me, myName) })),
       members: members.map((m) => m.name),
       youPaid: slots.some((s) => s.payerId === me),
