@@ -2,7 +2,12 @@ import { inTelegram, tg } from "./tg";
 
 const BASE: string = import.meta.env.VITE_API_URL ?? "http://localhost:8787";
 
-export interface Bill { ref: string; amount: number; currency: string; note: string; status: "open" | "paid" | "cancelled"; shares: number; shareAmount: number; paidShares: number; youPaid: boolean }
+export interface Slot { id: number; label: string; amount: number; status: "open" | "pending" | "paid" | "covered"; payerName: string | null; mine: boolean; claimable: boolean }
+export interface Bill {
+  ref: string; amount: number; currency: string; note: string;
+  status: "collecting" | "open" | "paid" | "cancelled"; mode: "equal" | "custom" | "join";
+  slots: Slot[]; members: string[]; youPaid: boolean;
+}
 export interface Quote {
   quoteId: string; transaction: string; expiresAt: string; ttlSeconds: number;
   input: { mint: string; amount: string; decimals: number };
@@ -32,7 +37,7 @@ async function call<T>(path: string, init: { method?: string; body?: unknown } =
 
 const ref = encodeURIComponent;
 export const fetchBill = (billRef: string) => call<Bill>(`/bills/${ref(billRef)}`);
-export const requestQuote = (billRef: string, wallet: string, inputMint: string) => call<Quote>(`/bills/${ref(billRef)}/quote`, { method: "POST", body: { wallet, inputMint } });
+export const requestQuote = (billRef: string, wallet: string, inputMint: string, slotId: number) => call<Quote>(`/bills/${ref(billRef)}/quote`, { method: "POST", body: { wallet, inputMint, slotId } });
 export const submitSigned = (quoteId: string, signedTransaction: string) => call<{ signature: string }>(`/quotes/${ref(quoteId)}/submit`, { method: "POST", body: { signedTransaction } });
 export const confirmPayment = (quoteId: string) => call<{ status: "confirmed" | "pending" | "failed"; signature?: string }>(`/quotes/${ref(quoteId)}/confirm`, { method: "POST" });
 
@@ -41,5 +46,5 @@ export interface PayableToken {
   balance: string; valueUsd: number; payAmount?: string; estImpactPct?: number;
   best?: boolean; blockedReason?: string; gtScore?: number | null;
 }
-export const fetchTokens = (billRef: string, wallet: string) =>
-  call<{ tokens: PayableToken[] }>(`/bills/${ref(billRef)}/tokens?wallet=${encodeURIComponent(wallet)}`).then((r) => r.tokens);
+export const fetchTokens = (billRef: string, wallet: string, slotId: number) =>
+  call<{ tokens: PayableToken[] }>(`/bills/${ref(billRef)}/tokens?wallet=${encodeURIComponent(wallet)}&slot=${slotId}`).then((r) => r.tokens);

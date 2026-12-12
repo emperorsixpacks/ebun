@@ -22,7 +22,7 @@ function toOption(t: PayableToken, quote?: Quote): TokenOption {
   };
 }
 
-export function PayPanel({ bill, onPaid }: { bill: Bill; onPaid: () => void }) {
+export function PayPanel({ bill, slotId, onPaid }: { bill: Bill; slotId: number; onPaid: () => void }) {
   const { open } = useAppKit();
   const { address, isConnected } = useAppKitAccount();
   const { walletProvider } = useAppKitProvider<Signer>("solana");
@@ -40,7 +40,7 @@ export function PayPanel({ bill, onPaid }: { bill: Bill; onPaid: () => void }) {
   async function getQuote(m: string) {
     if (!address) return;
     setMint(m); setError(undefined); setStep("quoting"); setQuote(undefined);
-    try { setQuote(await requestQuote(bill.ref, address, m)); setStep("quoted"); }
+    try { setQuote(await requestQuote(bill.ref, address, m, slotId)); setStep("quoted"); }
     catch (e) { setError((e as Error).message); setStep("idle"); }
   }
 
@@ -49,12 +49,12 @@ export function PayPanel({ bill, onPaid }: { bill: Bill; onPaid: () => void }) {
     if (!address) { setTokens(undefined); return; }
     let cancelled = false;
     setError(undefined); setTokens(undefined); setQuote(undefined); setStep("idle");
-    fetchTokens(bill.ref, address)
+    fetchTokens(bill.ref, address, slotId)
       .then((list) => { if (cancelled) return; setTokens(list); const best = list.find((t) => t.best); if (best) void getQuote(best.mint); })
       .catch((e: Error) => { if (!cancelled) { setTokens([]); setError(e.message); } });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, bill.ref]);
+  }, [address, bill.ref, slotId]);
 
   async function pay() {
     if (!quote) return;

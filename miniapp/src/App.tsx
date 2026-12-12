@@ -41,23 +41,42 @@ function TelegramOnly() {
 function BillScreen() {
   const state = useBill();
   const [paid, setPaid] = useState(false);
+  const [picked, setPicked] = useState<number>();
   if (state.phase === "loading") return <main className="screen"><p className="soft" role="status">Loading your bill…</p></main>;
   if (state.phase === "error") return <main className="screen"><h1>Can't open this bill</h1><p className="soft">{state.message}</p></main>;
 
   const { bill } = state;
-  const split = bill.shares > 1;
+  const split = bill.slots.length > 1;
+  const options = bill.slots.filter((s) => s.claimable);
+  // Equal and join-first splits pick your share for you; a custom split asks which one is yours.
+  const slot = bill.mode === "custom" ? options.find((s) => s.id === picked) ?? (options.length === 1 ? options[0] : undefined) : options.find((s) => s.mine) ?? options[0];
+  const done = paid || bill.youPaid;
+  const settled = bill.status === "paid";
+  const paidCount = bill.slots.filter((s) => s.status === "paid" || s.status === "covered").length;
+
   return (
     <main className="screen">
       <Ticket>
         <p className="soft small">{bill.note || "Payment request"}</p>
-        {split
-          ? <><Amount value={bill.shareAmount} currency={bill.currency} hero /><p className="small soft">Your share of {bill.amount.toLocaleString()} {bill.currency}, split {bill.shares} ways. {bill.paidShares} of {bill.shares} paid.</p></>
-          : <Amount value={bill.amount} currency={bill.currency} hero />}
-        {bill.youPaid && bill.status === "open" && !paid && <p><Badge kind="paid">You've paid your share</Badge></p>}
-        {(bill.status !== "open" || paid) && <p><Badge kind={paid || bill.status === "paid" ? "paid" : "blocked"}>{paid || bill.status === "paid" ? "Paid" : "Cancelled"}</Badge></p>}
+        {slot ? <Amount value={slot.amount} currency={bill.currency} hero /> : <Amount value={bill.amount} currency={bill.currency} hero />}
+        {split && <p className="small soft">{slot ? `Your share of ${bill.amount.toLocaleString()} ${bill.currency}. ` : ""}{paidCount} of {bill.slots.length} paid.</p>}
+        {(done || settled || bill.status === "cancelled") && <p><Badge kind={done || settled ? "paid" : "blocked"}>{settled ? "All paid" : done ? "You've paid your share" : "Cancelled"}</Badge></p>}
       </Ticket>
-      {bill.status === "open" && !paid && !bill.youPaid && (walletConfigured
-        ? <PayPanel bill={bill} onPaid={() => setPaid(true)} />
+
+      {bill.status === "collecting" && <p className="soft">The host is still collecting people. Once they lock the split, open this link again to pay your share.</p>}
+      {bill.status === "open" && !done && bill.mode === "custom" && options.length > 1 && (
+        <fieldset className="soft" style={{ border: 0, padding: 0 }}>
+          <legend className="small">Which share is yours?</legend>
+          {options.map((s) => (
+            <label key={s.id} style={{ display: "block", padding: "6px 0" }}>
+              <input type="radio" name="slot" checked={picked === s.id} onChange={() => setPicked(s.id)} /> {s.label || `Share ${s.id}`}: {s.amount.toLocaleString()} {bill.currency}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {bill.status === "open" && !done && !slot && options.length === 0 && <p className="soft">{bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : "Every share has been taken."}</p>}
+      {bill.status === "open" && !done && slot && (walletConfigured
+        ? <PayPanel key={slot.id} bill={bill} slotId={slot.id} onPaid={() => setPaid(true)} />
         : <p className="small soft">Wallet connection isn't set up yet.</p>)}
       <Attribution />
     </main>
