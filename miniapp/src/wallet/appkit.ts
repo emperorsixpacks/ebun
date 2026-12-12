@@ -84,14 +84,3 @@ if (projectId) {
     modal.setThemeVariables(themeFor(e.matches));
   });
 }
-
-/**
- * AppKit opens Phantom and Solflare by pointing the page itself at an intent:// or phantom:// link.
- * Telegram's webview can't open those, so the whole Mini App is replaced by an error page.
- * Refuse any navigation of this page to something that isn't http(s); the checkout stays where it is.
- */
-type Nav = { addEventListener(t: "navigate", f: (e: { destination: { url: string }; cancelable: boolean; preventDefault(): void }) => void): void };
-const nav = (window as unknown as { navigation?: Nav }).navigation;
-nav?.addEventListener("navigate", (e) => {
-  if (e.cancelable && !/^https?:/i.test(e.destination.url)) e.preventDefault();
-});
