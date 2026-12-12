@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { useAppKit, useAppKitAccount, useAppKitProvider } from "@reown/appkit/react";
 import { VersionedTransaction } from "@solana/web3.js";
 import { confirmPayment, fetchTokens, requestQuote, submitSigned, type Bill, type PayableToken, type Quote } from "./api";
-import { Badge, Button, Tear, TokenList, type TokenOption } from "./ui";
+import { Breakdown, Button, Skeleton, Tear, Ticket, TokenList, type TokenOption } from "./ui";
 
 type Step = "idle" | "quoting" | "quoted" | "signing" | "sending" | "confirming" | "paid" | "failed";
 type Signer = { signTransaction(tx: VersionedTransaction): Promise<VersionedTransaction> };
 
 const b64ToBytes = (b: string) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
 const bytesToB64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+export interface ReceiptData { signature?: string; paidWith: string; usdc: string; at: Date }
+
 const fmt = (raw: string, decimals: number) => (Number(raw) / 10 ** decimals).toLocaleString(undefined, { maximumFractionDigits: decimals > 6 ? 6 : 4 });
 
 function toOption(t: PayableToken, quote?: Quote): TokenOption {
@@ -22,7 +24,7 @@ function toOption(t: PayableToken, quote?: Quote): TokenOption {
   };
 }
 
-export function PayPanel({ bill, slotId, onPaid }: { bill: Bill; slotId: number; onPaid: () => void }) {
+export function PayPanel({ bill, slotId, amount, name, onPaid }: { bill: Bill; slotId: number; amount: number; name: string; onPaid: (r: ReceiptData) => void }) {
   const { open } = useAppKit();
   const { address, isConnected } = useAppKitAccount();
   const { walletProvider } = useAppKitProvider<Signer>("solana");
@@ -67,7 +69,12 @@ export function PayPanel({ bill, slotId, onPaid }: { bill: Bill; slotId: number;
       setStep("confirming");
       for (let i = 0; i < 3; i++) {
         const r = await confirmPayment(quote.quoteId);
-        if (r.status === "confirmed") { setStep("paid"); onPaid(); return; }
+        if (r.status === "confirmed") {
+          setStep("paid");
+          const token = tokens?.find((t) => t.mint === quote.input.mint);
+          onPaid({ signature: r.signature, at: new Date(), usdc: fmt(quote.usdcRequired, 6), paidWith: `${fmt(quote.input.amount, token?.decimals ?? quote.input.decimals)} ${token?.symbol ?? ""}`.trim() });
+          return;
+        }
         if (r.status === "failed") throw new Error("The payment didn't go through. Try again.");
       }
       throw new Error("Still waiting for the network. Check your wallet; if the payment went through this page will update.");
@@ -79,8 +86,8 @@ export function PayPanel({ bill, slotId, onPaid }: { bill: Bill; slotId: number;
   const busy = ["quoting", "signing", "sending", "confirming"].includes(step);
 
   if (!isConnected) return <div className="dock"><Button onClick={() => open()}>Connect wallet</Button></div>;
-  if (step === "paid") return <p><Badge kind="paid">Paid</Badge> <span className="soft small">The merchant has received their USDC.</span></p>;
-  if (!tokens) return <p className="soft" role="status">Checking what your wallet can pay with…</p>;
+  if (step === "paid") return null; // the receipt takes over the screen
+  if (!tokens) return <Skeleton rows={3} label="Checking what your wallet can pay with" />;
 
   const usable = tokens.some((t) => !t.blockedReason);
   return (
@@ -91,10 +98,18 @@ export function PayPanel({ bill, slotId, onPaid }: { bill: Bill; slotId: number;
         : <TokenList tokens={options} selected={mint} onSelect={(m) => void getQuote(m)} />}
       {!usable && tokens.length > 0 && <p className="soft small">None of your tokens can pay this bill. Add funds or connect another wallet.</p>}
       {quote && chosen && (
-        <section aria-label="Quote">
+        <Ticket className="ticket--quote">
+          <p className="eyebrow">Your price</p>
           <Tear left={secondsLeft / quote.ttlSeconds} seconds={secondsLeft} />
-          <p className="small soft">You pay about <strong>{fmt(quote.input.amount, chosen.decimals)} {chosen.symbol}</strong>. The merchant receives at least <strong>{fmt(quote.usdcRequired, 6)} USDC</strong> directly in their wallet.</p>
-        </section>
+          <Breakdown rows={[
+            { label: "You pay", value: `${fmt(quote.input.amount, chosen.decimals)} ${chosen.symbol}` },
+            { label: `${name} receives`, value: `at least ${fmt(quote.usdcRequired, 6)} USDC`, hint: "straight to their wallet" },
+            { label: "Your bill", value: `${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${bill.currency}`, hint: `1 USD = ${(1 / quote.fx.usdPerUnit).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${bill.currency} (CoinGecko)` },
+            { label: "Price impact", value: quote.priceImpactPct < 0.0005 ? "negligible" : `${(quote.priceImpactPct * 100).toFixed(2)}%` },
+            { label: "Price protection", value: quote.slippageBps ? `${quote.slippageBps / 100}% max` : "no swap needed", hint: quote.slippageBps ? "if the price moves more, the payment is refused" : undefined },
+            { label: "Network fee", value: "paid in SOL by you" },
+          ]} />
+        </Ticket>
       )}
       {error && <p role="alert" style={{ color: "var(--signal)", fontWeight: 600 }}>{error}</p>}
       <div className="dock">

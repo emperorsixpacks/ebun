@@ -53,3 +53,40 @@
 .attribution a { color: inherit; text-underline-offset: 2px; }
 
 .linklike { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+/* Branding */
+.logo { display: inline-flex; align-items: center; gap: var(--s2); font-weight: 750; font-size: 1.15rem; letter-spacing: -0.02em; font-variation-settings: "wdth" 85; color: var(--text); }
+.topbar { display: flex; justify-content: space-between; align-items: center; }
+.eyebrow { font-size: var(--t-small); font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
+.eyebrow b { color: var(--ink); font-weight: 700; }
+
+/* Tickets rise in. Reduced motion is handled globally in base.css. */
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.ticket { animation: rise 420ms var(--ease) both; }
+.ticket--quote { padding-top: var(--s4); }
+
+/* Breakdown: label left, value right, thin rules between */
+.breakdown { margin: var(--s2) 0 0; display: grid; }
+.breakdown__row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); padding: 9px 0; border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); font-size: var(--t-small); }
+.breakdown dt { color: var(--ink-soft); }
+.breakdown dt small { display: block; font-size: 0.75rem; opacity: 0.85; }
+.breakdown dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.breakdown dt { min-width: 0; }
+.breakdown__row--total dd { font-size: var(--t-body); }
+
+/* Loading */
+@keyframes shimmer { 0% { background-position: 120% 0; } 100% { background-position: -120% 0; } }
+.skeleton { height: 64px; border-radius: var(--r-control); margin-bottom: var(--s2);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--text) 7%, transparent) 30%, color-mix(in srgb, var(--text) 14%, transparent) 50%, color-mix(in srgb, var(--text) 7%, transparent) 70%) 120% 0 / 240% 100%;
+  animation: shimmer 1.4s ease-in-out infinite; }
+
+/* Receipt */
+.receipt { display: grid; gap: var(--s4); }
+.ticket--receipt { text-align: center; justify-items: center; }
+.ticket--receipt .breakdown { width: 100%; text-align: left; }
+.receipt__link { color: var(--ink); font-size: var(--t-small); text-underline-offset: 3px; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes pop { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.check { animation: pop 380ms var(--ease) both; }
+.check circle { fill: color-mix(in srgb, var(--mint) 16%, transparent); stroke: var(--mint); stroke-width: 2; }
+.check path { fill: none; stroke: var(--mint); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; stroke-dashoffset: 40; animation: draw 480ms 260ms var(--ease) forwards; }

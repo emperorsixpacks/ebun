@@ -9,7 +9,7 @@
   --mint: #1f7a50;
   --signal: #c8372d;
 
-  --ground: var(--paper);
+  --ground: #e2e7dc; /* a touch darker than the paper tickets, so they stand out */
   --surface: #ffffff;
   --text: var(--ink);
   --text-soft: var(--ink-soft);

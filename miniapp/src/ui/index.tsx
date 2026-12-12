@@ -18,8 +18,8 @@ export function Badge({ kind, children }: { kind: "best" | "paid" | "blocked"; c
 }
 
 /** Paper ticket. Dark mode does not recolour it. */
-export function Ticket({ children }: { children: ReactNode }) {
-  return <section className="ticket">{children}</section>;
+export function Ticket({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <section className={`ticket ${className}`.trim()}>{children}</section>;
 }
 
 /** Tear line that burns down as the quote ages. `left` is 0..1, `seconds` the readable remainder. */
@@ -73,5 +73,64 @@ export function Attribution() {
     <p className="attribution">
       Prices and pool data from <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>
     </p>
+  );
+}
+
+/** The Ebun mark: a ticket with a dashed tear, then the name. */
+export function Logo() {
+  return (
+    <span className="logo">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        <path d="M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a3 3 0 0 0 0 6v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a3 3 0 0 0 0-6z" fill="var(--marigold)" />
+        <path d="M9 8.5v7M9 12h6" stroke="#0f2a22" strokeWidth="2" strokeLinecap="round" strokeDasharray="0.1 3.4" />
+      </svg>
+      <span>ebun</span>
+    </span>
+  );
+}
+
+/** Label and value pairs, aligned on the right. Used for the quote and the receipt. */
+export function Breakdown({ rows }: { rows: { label: string; value: ReactNode; hint?: string }[] }) {
+  return (
+    <dl className="breakdown">
+      {rows.map((r) => (
+        <div key={r.label} className="breakdown__row">
+          <dt>{r.label}{r.hint && <small>{r.hint}</small>}</dt>
+          <dd>{r.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Placeholder rows while something loads, so the page doesn't jump. */
+export function Skeleton({ rows = 3, label }: { rows?: number; label: string }) {
+  return (
+    <div role="status" aria-label={label}>
+      {Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton" style={{ animationDelay: `${i * 120}ms` }} />)}
+    </div>
+  );
+}
+
+/** Shown after a payment confirms. The check draws itself in. */
+export function Receipt({ name, note, amount, currency, rows, explorerUrl, onDone }: {
+  name: string; note: string; amount: number; currency: string;
+  rows: { label: string; value: ReactNode }[]; explorerUrl?: string; onDone?: () => void;
+}) {
+  return (
+    <section aria-label="Receipt" className="receipt">
+      <Ticket className="ticket--receipt">
+        <svg className="check" viewBox="0 0 52 52" width="56" height="56" aria-hidden="true">
+          <circle cx="26" cy="26" r="24" />
+          <path d="M15 27l8 8 14-16" />
+        </svg>
+        <h1>Paid</h1>
+        <p className="soft">{name} has been paid{note ? ` for ${note}` : ""}.</p>
+        <Amount value={amount} currency={currency} hero />
+        <Breakdown rows={rows} />
+        {explorerUrl && <a className="receipt__link" href={explorerUrl} target="_blank" rel="noreferrer">View the transaction on Solscan</a>}
+      </Ticket>
+      {onDone && <Button onClick={onDone}>Back to chat</Button>}
+    </section>
   );
 }

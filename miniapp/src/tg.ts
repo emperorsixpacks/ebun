@@ -4,6 +4,7 @@ export interface TgWebApp {
   version: string;
   ready(): void;
   expand(): void;
+  close(): void;
   openLink(url: string, options?: { try_instant_view?: boolean }): void;
 }
 declare global { interface Window { Telegram?: { WebApp?: TgWebApp } } }

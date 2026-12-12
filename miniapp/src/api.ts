@@ -4,14 +4,14 @@ const BASE: string = import.meta.env.VITE_API_URL ?? "http://localhost:8787";
 
 export interface Slot { id: number; label: string; amount: number; status: "open" | "pending" | "paid" | "covered"; payerName: string | null; mine: boolean; claimable: boolean }
 export interface Bill {
-  ref: string; amount: number; currency: string; note: string;
+  ref: string; creatorName: string; amount: number; currency: string; note: string;
   status: "collecting" | "open" | "paid" | "cancelled"; mode: "equal" | "custom" | "join";
   slots: Slot[]; members: string[]; youPaid: boolean;
 }
 export interface Quote {
   quoteId: string; transaction: string; expiresAt: string; ttlSeconds: number;
   input: { mint: string; amount: string; decimals: number };
-  usdcRequired: string; minOut: string; priceImpactPct: number;
+  usdcRequired: string; minOut: string; priceImpactPct: number; slippageBps: number;
   fx: { currency: string; usdPerUnit: number };
 }
 

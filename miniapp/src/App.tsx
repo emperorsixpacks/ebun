@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchBill, type Bill } from "./api";
-import { Amount, Attribution, Badge, Ticket } from "./ui";
-import { PayPanel } from "./Pay";
+import { Amount, Attribution, Badge, Logo, Receipt, Skeleton, Ticket } from "./ui";
+import { PayPanel, type ReceiptData } from "./Pay";
 import { inTelegram, tg } from "./tg";
 import { walletConfigured } from "./wallet/appkit";
 
@@ -41,9 +41,10 @@ function TelegramOnly() {
 
 function BillScreen() {
   const state = useBill();
-  const [paid, setPaid] = useState(false);
+  const [receipt, setReceipt] = useState<ReceiptData>();
+  const paid = !!receipt;
   const [picked, setPicked] = useState<number>();
-  if (state.phase === "loading") return <main className="screen"><p className="soft" role="status">Loading your bill…</p></main>;
+  if (state.phase === "loading") return <main className="screen"><div className="topbar"><Logo /></div><Skeleton rows={2} label="Loading your bill" /></main>;
   if (state.phase === "error") return <main className="screen"><h1>Can't open this bill</h1><p className="soft">{state.message}</p></main>;
 
   const { bill } = state;
@@ -55,9 +56,32 @@ function BillScreen() {
   const settled = bill.status === "paid";
   const paidCount = bill.slots.filter((s) => s.status === "paid" || s.status === "covered").length;
 
+  if (receipt && slot) {
+    const when = receipt.at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    return (
+      <main className="screen">
+        <div className="topbar"><Logo /></div>
+        <Receipt
+          name={bill.creatorName} note={bill.note} amount={slot.amount} currency={bill.currency}
+          rows={[
+            { label: "You paid", value: receipt.paidWith },
+            { label: `${bill.creatorName} received`, value: `at least ${receipt.usdc} USDC` },
+            { label: "When", value: when },
+            { label: "Receipt", value: `#${bill.ref}` },
+          ]}
+          explorerUrl={receipt.signature ? `https://solscan.io/tx/${receipt.signature}` : undefined}
+          onDone={() => tg()?.close()}
+        />
+        <Attribution />
+      </main>
+    );
+  }
+
   return (
     <main className="screen">
+      <div className="topbar"><Logo /></div>
       <Ticket>
+        <p className="eyebrow">Pay <b>{bill.creatorName}</b></p>
         <p className="soft small">{bill.note || "Payment request"}</p>
         {slot ? <Amount value={slot.amount} currency={bill.currency} hero /> : <Amount value={bill.amount} currency={bill.currency} hero />}
         {split && <p className="small soft">{slot ? `Your share of ${bill.amount.toLocaleString()} ${bill.currency}. ` : ""}{paidCount} of {bill.slots.length} paid.</p>}
@@ -77,7 +101,7 @@ function BillScreen() {
       )}
       {bill.status === "open" && !done && !slot && options.length === 0 && <p className="soft">{bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : bill.slots.some((x) => x.status === "open" && !x.claimable) ? "This bill is for specific people, and you're not one of them." : "Every share has been taken."}</p>}
       {bill.status === "open" && !done && slot && (walletConfigured
-        ? <PayPanel key={slot.id} bill={bill} slotId={slot.id} onPaid={() => setPaid(true)} />
+        ? <PayPanel key={slot.id} bill={bill} slotId={slot.id} amount={slot.amount} name={bill.creatorName} onPaid={setReceipt} />
         : <p className="small soft">Wallet connection isn't set up yet.</p>)}
       <Attribution />
     </main>
