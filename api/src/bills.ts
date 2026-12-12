@@ -303,8 +303,3 @@ export async function hasPayoutWallet(userId: number): Promise<boolean> {
   const { rows } = await db().query<{ payout_wallet: string | null }>("select payout_wallet from users where telegram_id = $1", [userId]);
   return !!rows[0]?.payout_wallet;
 }
-
-/** Remember where an existing bill was posted, so its card can be updated as people pay. */
-export async function setInlineMessage(ref: string, inlineMessageId: string) {
-  await db().query("update bills set inline_message_id = $2 where ref = $1", [ref, inlineMessageId]);
-}

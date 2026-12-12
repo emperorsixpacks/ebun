@@ -39,6 +39,3 @@ export function parseInlineBill(query: string): InlineBill | { error: string } |
   out.note = note.replace(/\s+/g, " ").trim().slice(0, 200);
   return out;
 }
-
-/** Bill refs are 6 random bytes in base64url, so 8 characters. Used to tell "post this bill" from "make a bill". */
-export const isBillRef = (q: string) => /^[A-Za-z0-9_-]{8}$/.test(q.trim());

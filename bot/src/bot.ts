@@ -1,5 +1,5 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
-import { billCard, cardKeyboard, claimable, createBill, getBill, getMembers, getSlots, hasPayoutWallet, isBillRef, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setInlineMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
+import { billCard, cardKeyboard, claimable, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent } from "./agent.js";
 
 export interface BotConfig { token: string; groqKey: string; groqModel: string; webappUrl?: string }
@@ -59,7 +59,6 @@ export function createBot(cfg: BotConfig) {
 
   bot.command("start", async (ctx) => {
     const ref = ctx.match;
-    if (ref === "new" && cfg.webappUrl) return ctx.reply("Make a bill with the form: set the amount, split it and choose where to send it.", { reply_markup: new InlineKeyboard().webApp("Open the bill form", `${cfg.webappUrl}/?new=1`) });
     if (ref === "wallet") return ctx.reply("Send /wallet followed by the Solana address where you want to receive USDC.\nThen type @" + ctx.me.username + " 15000 NGN lunch in any chat to send a bill.");
     if (!ref) {
       return ctx.reply("Hi, I'm Ebun. I turn a bill into a link anyone can pay with any Solana token.\n\nSet where you get paid: /wallet <address>\nThen say what you're owed: “bill 15000 NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde”.\nIn any chat, type @" + ctx.me.username + " 15000 NGN lunch to send a bill, no need to add me.");
@@ -109,27 +108,11 @@ export function createBot(cfg: BotConfig) {
     if (!(await hasPayoutWallet(ctx.from.id))) {
       return ctx.answerInlineQuery([], { ...opts, button: { text: "Set where you get paid first", start_parameter: "wallet" } });
     }
-    // A form button on top of every result list: for splits, per-person amounts and anything too fiddly to type.
-    const form = cfg.webappUrl ? { button: { text: "Open the bill form", web_app: { url: `${cfg.webappUrl}/?new=1` } } } : {};
-    const o = { ...opts, ...form };
-
-    // A bill made in the form: offer to post it here.
+    const o = opts;
     const q = ctx.inlineQuery.query.trim();
-    if (isBillRef(q)) {
-      const bill = await getBill(q);
-      if (bill && bill.creatorId === ctx.from.id && bill.status !== "cancelled") {
-        const card = billCard(bill, await getSlots(bill.ref), await getMembers(bill.ref));
-        return ctx.answerInlineQuery([{
-          type: "article", id: `ref:${bill.ref}`, title: `Send: ${n(bill.amount)} ${bill.currency}${bill.note ? ` · ${bill.note}` : ""}`,
-          description: "Post this bill in this chat",
-          input_message_content: { message_text: card },
-          reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!) },
-        }], o);
-      }
-    }
 
     const parsed = parseInlineBill(q);
-    if (!parsed) return ctx.answerInlineQuery([hint("Type an amount and currency", "e.g. 15000 NGN lunch, or 60k NGN dinner split 4. Or open the form above.")], o);
+    if (!parsed) return ctx.answerInlineQuery([hint("Type an amount and currency", "e.g. 15000 NGN lunch, or 60k NGN dinner split 4.")], o);
     if ("error" in parsed) return ctx.answerInlineQuery([hint("Keep typing…", parsed.error)], o);
 
     const how = parsed.collect ? "split between whoever joins" : parsed.shares ? `split ${parsed.shares} ways` : "one payer";
@@ -145,13 +128,6 @@ export function createBot(cfg: BotConfig) {
 
   bot.on("chosen_inline_result", async (ctx) => {
     const messageId = ctx.chosenInlineResult.inline_message_id;
-    // A bill made in the form was posted: remember the message so its card follows the payments.
-    if (ctx.chosenInlineResult.result_id.startsWith("ref:") && messageId) {
-      const ref = ctx.chosenInlineResult.result_id.slice(4);
-      const bill = await getBill(ref);
-      if (bill && bill.creatorId === ctx.from.id) await setInlineMessage(ref, messageId);
-      return;
-    }
     const parsed = parseInlineBill(ctx.chosenInlineResult.query);
     if (ctx.chosenInlineResult.result_id !== "bill" || !messageId || !parsed || "error" in parsed) return;
     try {
@@ -165,12 +141,6 @@ export function createBot(cfg: BotConfig) {
   });
 
   bot.callbackQuery("noop", (ctx) => ctx.answerCallbackQuery({ text: "One moment, making the payment link." }));
-
-  bot.command("new", (ctx) => {
-    if (inGroup(ctx)) return ctx.reply(`Open the form in a private chat with me: https://t.me/${ctx.me.username}?start=new`);
-    if (!cfg.webappUrl) return ctx.reply("The bill form isn't available right now.");
-    return ctx.reply("Make a bill with the form: set the amount, split it and choose where to send it.", { reply_markup: new InlineKeyboard().webApp("Open the bill form", `${cfg.webappUrl}/?new=1`) });
-  });
 
   bot.command("bill", async (ctx) => {
     if (!ctx.match.trim()) return ctx.reply("Tell me the bill, e.g. /bill 60000 NGN dinner split 4");
@@ -189,7 +159,7 @@ export function createBot(cfg: BotConfig) {
     return ctx.reply(`Done. Bills you create from now on pay out USDC to ${address.slice(0, 4)}…${address.slice(-4)}.\nPayments go straight to that wallet and can't be reversed, so check it's one you control. Bills you already made keep their old wallet.`);
   });
 
-  bot.command("help", (ctx) => ctx.reply("Set where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. /new opens a form for anything fiddly. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet."));
+  bot.command("help", (ctx) => ctx.reply("Set where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet."));
 
   bot.on("message:text", async (ctx) => {
     // In a group only react when someone mentions the bot; in private, every message is a request.

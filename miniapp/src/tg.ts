@@ -5,9 +5,6 @@ export interface TgWebApp {
   ready(): void;
   expand(): void;
   openLink(url: string, options?: { try_instant_view?: boolean }): void;
-  /** Opens Telegram's chat picker and types `@bot <query>` into the chosen chat. */
-  switchInlineQuery?(query: string, chooseChatTypes?: string[]): void;
-  close(): void;
 }
 declare global { interface Window { Telegram?: { WebApp?: TgWebApp } } }
 

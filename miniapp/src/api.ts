@@ -48,11 +48,3 @@ export interface PayableToken {
 }
 export const fetchTokens = (billRef: string, wallet: string, slotId: number) =>
   call<{ tokens: PayableToken[] }>(`/bills/${ref(billRef)}/tokens?wallet=${encodeURIComponent(wallet)}&slot=${slotId}`).then((r) => r.tokens);
-
-export interface NewBill {
-  currency: string; note?: string; mode: "equal" | "custom" | "join";
-  amount?: number; shares?: number; creatorIn?: boolean;
-  allocations?: { name: string; amount: number; mine?: boolean }[];
-}
-export const createBill = (b: NewBill) => call<{ ref: string }>("/bills", { method: "POST", body: b });
-export const fetchWalletSet = () => call<{ set: boolean }>("/me/wallet").then((r) => r.set);
