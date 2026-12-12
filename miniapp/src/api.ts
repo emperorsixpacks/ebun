@@ -4,7 +4,9 @@ const BASE: string = import.meta.env.VITE_API_URL ?? "http://localhost:8787";
 
 export interface Slot { id: number; label: string; amount: number; status: "open" | "pending" | "paid" | "covered"; payerName: string | null; mine: boolean; claimable: boolean }
 export interface Bill {
-  ref: string; creatorName: string; amount: number; currency: string; note: string;
+  ref: string; creatorName: string;
+  /** Who gets the money. Not always the creator: a bill can pay out to any wallet. */
+  recipient: { name: string; address?: string; isCreator: boolean }; amount: number; currency: string; note: string;
   status: "collecting" | "open" | "paid" | "cancelled"; mode: "equal" | "custom" | "join";
   slots: Slot[]; members: string[]; youPaid: boolean;
 }

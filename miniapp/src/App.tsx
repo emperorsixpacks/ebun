@@ -62,10 +62,10 @@ function BillScreen() {
       <main className="screen">
         <div className="topbar"><Logo /></div>
         <Receipt
-          name={bill.creatorName} note={bill.note} amount={slot.amount} currency={bill.currency}
+          name={bill.recipient.name} note={bill.note} amount={slot.amount} currency={bill.currency}
           rows={[
             { label: "You paid", value: receipt.paidWith },
-            { label: `${bill.creatorName} received`, value: `at least ${receipt.usdc} USDC` },
+            { label: `${bill.recipient.name} received`, value: `at least ${receipt.usdc} USDC` },
             { label: "When", value: when },
             { label: "Receipt", value: `#${bill.ref}` },
           ]}
@@ -81,13 +81,16 @@ function BillScreen() {
     <main className="screen">
       <div className="topbar"><Logo /></div>
       <Ticket>
-        <p className="eyebrow">Pay <b>{bill.creatorName}</b></p>
+        <p className="eyebrow">{bill.recipient.isCreator ? <>Pay <b>{bill.recipient.name}</b></> : <>Requested by <b>{bill.creatorName}</b></>}</p>
         <p className="soft small">{bill.note || "Payment request"}</p>
         {slot ? <Amount value={slot.amount} currency={bill.currency} hero /> : <Amount value={bill.amount} currency={bill.currency} hero />}
         {split && <p className="small soft">{slot ? `Your share of ${bill.amount.toLocaleString()} ${bill.currency}. ` : ""}{paidCount} of {bill.slots.length} paid.</p>}
         {(done || settled || bill.status === "cancelled") && <p><Badge kind={done || settled ? "paid" : "blocked"}>{settled ? "All paid" : done ? "You've paid your share" : "Cancelled"}</Badge></p>}
       </Ticket>
 
+      {!bill.recipient.isCreator && bill.status !== "paid" && !done && (
+        <p className="small soft">Your payment goes to <strong>{bill.recipient.name}</strong>, not to {bill.creatorName}. Check it's the wallet you expect.</p>
+      )}
       {bill.status === "collecting" && <p className="soft">The host is still collecting people. Once they lock the split, open this link again to pay your share.</p>}
       {bill.status === "open" && !done && bill.mode === "custom" && options.length > 1 && (
         <fieldset className="soft" style={{ border: 0, padding: 0 }}>
@@ -101,7 +104,7 @@ function BillScreen() {
       )}
       {bill.status === "open" && !done && !slot && options.length === 0 && <p className="soft">{bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : bill.slots.some((x) => x.status === "open" && !x.claimable) ? "This bill is for specific people, and you're not one of them." : "Every share has been taken."}</p>}
       {bill.status === "open" && !done && slot && (walletConfigured
-        ? <PayPanel key={slot.id} bill={bill} slotId={slot.id} amount={slot.amount} name={bill.creatorName} onPaid={setReceipt} />
+        ? <PayPanel key={slot.id} bill={bill} slotId={slot.id} amount={slot.amount} name={bill.recipient.name} onPaid={setReceipt} />
         : <p className="small soft">Wallet connection isn't set up yet.</p>)}
       <Attribution />
     </main>
