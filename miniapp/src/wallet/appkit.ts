@@ -12,9 +12,33 @@ export const walletConfigured = !!projectId;
 // Payments settle on mainnet: CoinGecko pools and Jupiter routes are mainnet-only.
 const networks = [solana] as unknown as [AppKitNetwork, ...AppKitNetwork[]];
 
+/**
+ * The wallet modal in Ebun's own look: ink-green surfaces, mint accent, the Bricolage face, our corner radius.
+ * AppKit only exposes a handful of variables, so we set the same values under both of its prefixes.
+ * The accent stays mint in both modes because the modal puts white text on it, and mint keeps that readable.
+ */
+const palette = {
+  light: { tint: "#0f2a22", strength: 5, qr: "#0f2a22" },
+  dark: { tint: "#4cc388", strength: 7, qr: "#0f2a22" },
+};
+const themeFor = (dark: boolean) => {
+  const p = dark ? palette.dark : palette.light;
+  const v = {
+    accent: "#1f7a50",
+    "font-family": '"Bricolage Grotesque Variable", system-ui, sans-serif',
+    "color-mix": p.tint,
+    "color-mix-strength": p.strength,
+    "border-radius-master": "6px",
+    "qr-color": p.qr,
+  };
+  return Object.fromEntries(["w3m", "apkt"].flatMap((ns) => Object.entries(v).map(([k, val]) => [`--${ns}-${k}`, val])));
+};
+
+const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+
 // Module level, once. Never call createAppKit inside a component.
 if (projectId) {
-  createAppKit({
+  const modal = createAppKit({
     adapters: [new SolanaAdapter()],
     networks,
     defaultNetwork: networks[0],
@@ -25,7 +49,18 @@ if (projectId) {
       url: location.origin, // wallets verify this against the page's domain
       icons: [`${location.origin}/icon.png`],
     },
-    features: { analytics: false, email: false, socials: false },
-    themeVariables: { "--w3m-accent": "#f0b429", "--w3m-font-family": "Bricolage Grotesque Variable, system-ui, sans-serif" },
+    features: { analytics: false },
+    themeMode: scheme.matches ? "dark" : "light",
+    themeVariables: themeFor(scheme.matches),
+  });
+  // The wallet app is the only way in. Email and social logins would create an embedded wallet we don't use.
+  // Those are switched on by the Reown dashboard's remote config, so turn them off here and keep them off.
+  const walletOnly = { email: false, socials: false } as const;
+  modal.updateRemoteFeatures(walletOnly);
+  modal.subscribeRemoteFeatures((f) => { if (f?.email || f?.socials) modal.updateRemoteFeatures(walletOnly); });
+  // Follow the phone's light/dark setting the same way the rest of the app does.
+  scheme.addEventListener("change", (e) => {
+    modal.setThemeMode(e.matches ? "dark" : "light");
+    modal.setThemeVariables(themeFor(e.matches));
   });
 }

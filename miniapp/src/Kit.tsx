@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useAppKit } from "@reown/appkit/react";
+import { walletConfigured } from "./wallet/appkit";
 import { Amount, Attribution, Badge, Button, Ticket, Tear, TokenList, type TokenOption } from "./ui";
 
 const TOKENS: TokenOption[] = [
@@ -9,6 +11,13 @@ const TOKENS: TokenOption[] = [
 ];
 
 /** Living style guide, served at /?kit */
+/** Dev only: open the wallet modal to check its look. `?kit&wallet` opens it straight away. */
+function WalletPreview() {
+  const { open } = useAppKit();
+  useEffect(() => { if (new URLSearchParams(location.search).has("wallet")) void open(); }, [open]);
+  return <Button variant="quiet" onClick={() => void open()}>Open the wallet modal</Button>;
+}
+
 export function Kit() {
   const [sel, setSel] = useState("sol");
   const [t, setT] = useState(60);
@@ -32,6 +41,7 @@ export function Kit() {
       <div className="dock">
         <Button>Pay 0.0831 SOL</Button>
         <Button variant="quiet">Choose another token</Button>
+        {walletConfigured && <WalletPreview />}
         <Button variant="danger" disabled>Cancel bill</Button>
         <Attribution />
       </div>
