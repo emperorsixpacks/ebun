@@ -78,6 +78,13 @@ if (projectId) {
   const walletOnly = { email: false, socials: false } as const;
   modal.updateRemoteFeatures(walletOnly);
   modal.subscribeRemoteFeatures((f) => { if (f?.email || f?.socials) modal.updateRemoteFeatures(walletOnly); });
+  // Report what AppKit is doing, so a connection that hangs can be diagnosed from the phone's screen.
+  modal.subscribeEvents((e) => {
+    const d = e.data as unknown as { event: string; properties?: Record<string, unknown> };
+    const p = d.properties;
+    const detail = [p?.name, p?.platform, p?.message, p?.method].filter(Boolean).join(" ");
+    window.dispatchEvent(new CustomEvent("wallet-step", { detail: `${d.event}${detail ? ` · ${detail}` : ""}` }));
+  });
   // Follow the phone's light/dark setting the same way the rest of the app does.
   scheme.addEventListener("change", (e) => {
     modal.setThemeMode(e.matches ? "dark" : "light");

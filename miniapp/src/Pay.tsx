@@ -86,11 +86,19 @@ export function PayPanel({ bill, slotId, amount, name, onPaid }: { bill: Bill; s
   const chosen = tokens?.find((t) => t.mint === mint);
   const busy = ["quoting", "signing", "sending", "confirming"].includes(step);
 
+  const [walletStep, setWalletStep] = useState<string>();
+  useEffect(() => {
+    const f = (e: Event) => setWalletStep((e as CustomEvent<string>).detail);
+    window.addEventListener("wallet-step", f);
+    return () => window.removeEventListener("wallet-step", f);
+  }, []);
+
   if (!isConnected) {
     return (
       <div className="dock">
         <Button onClick={() => open()}>Connect wallet</Button>
         <p className="small soft">Works with {SUPPORTED_WALLETS.join(", ")}. Phantom and Solflare can't connect from inside Telegram yet.</p>
+        {walletStep && <p className="small soft">Last step: {walletStep}</p>}
       </div>
     );
   }
