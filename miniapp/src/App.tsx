@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { fetchBill, type Bill } from "./api";
 import { Amount, Attribution, Badge, Ticket } from "./ui";
 import { PayPanel } from "./Pay";
+import { Composer } from "./Composer";
 import { inTelegram, tg } from "./tg";
 import { walletConfigured } from "./wallet/appkit";
 
@@ -26,7 +27,7 @@ function useBill(): State {
 
 export function App() {
   if (!inTelegram()) return <TelegramOnly />;
-  return <BillScreen />;
+  return new URLSearchParams(location.search).has("new") ? <Composer /> : <BillScreen />;
 }
 
 function TelegramOnly() {

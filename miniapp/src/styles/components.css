@@ -53,3 +53,18 @@
 .attribution a { color: inherit; text-underline-offset: 2px; }
 
 .linklike { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+/* Bill form */
+.field { margin: var(--s4) 0; }
+.field > label { display: block; font-size: var(--t-small); color: var(--text-soft); margin-bottom: var(--s1); }
+.field input, .field select, .rowline input { width: 100%; padding: 12px 14px; font: inherit; color: var(--text); background: transparent; border: 0; border-radius: var(--r-pill, 12px); box-shadow: inset 0 0 0 1px var(--line, currentColor); }
+.field__row { display: grid; grid-template-columns: 1fr 96px; gap: var(--s2); }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin: var(--s4) 0; }
+.seg button { padding: 12px 8px; font: inherit; color: var(--text); background: transparent; border: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line, currentColor); cursor: pointer; }
+.seg button[aria-checked="true"] { background: var(--marigold); color: var(--on-marigold, #0F2A22); box-shadow: none; font-weight: 600; }
+.stepper { display: flex; align-items: center; gap: var(--s4); }
+.stepper button { width: 44px; height: 44px; font-size: 1.4rem; border: 0; border-radius: 50%; background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line, currentColor); cursor: pointer; }
+.check { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-small); margin: var(--s3) 0; }
+.check--tight { margin: 0; white-space: nowrap; }
+.rowline { display: grid; grid-template-columns: 1fr 96px auto auto; gap: var(--s2); align-items: center; margin-bottom: var(--s2); }
+.note-warn { padding: var(--s3); border-radius: 12px; background: color-mix(in srgb, var(--signal) 14%, transparent); }
