@@ -1,5 +1,5 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
-import { billCard, cardKeyboard, claimable, getBill, getMembers, getSlots, joinBill, lockBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill } from "@ebun/api";
+import { billCard, cardKeyboard, claimable, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill } from "@ebun/api";
 import { createAgent } from "./agent.js";
 
 export interface BotConfig { token: string; groqKey: string; groqModel: string; webappUrl?: string }
@@ -34,8 +34,9 @@ export function createBot(cfg: BotConfig) {
 
   bot.command("start", async (ctx) => {
     const ref = ctx.match;
+    if (ref === "wallet") return ctx.reply("Send /wallet followed by the Solana address where you want to receive USDC.\nThen type @" + ctx.me.username + " 15000 NGN lunch in any chat to send a bill.");
     if (!ref) {
-      return ctx.reply("Hi, I'm Ebun. I turn a bill into a link anyone can pay with any Solana token.\n\nSet where you get paid: /wallet <address>\nThen say what you're owed: “bill 15000 NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, or “60k dinner, whoever's in”.\nIn a group, add me and use /bill.");
+      return ctx.reply("Hi, I'm Ebun. I turn a bill into a link anyone can pay with any Solana token.\n\nSet where you get paid: /wallet <address>\nThen say what you're owed: “bill 15000 NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, or “60k dinner, whoever's in”.\nIn any chat, type @" + ctx.me.username + " 15000 NGN lunch to send a bill, no need to add me.");
     }
     const bill = await getBill(ref);
     if (!bill) return ctx.reply("I couldn't find that bill. Check the link or ask for a new one.");
@@ -71,6 +72,46 @@ export function createBot(cfg: BotConfig) {
     await ctx.answerCallbackQuery({ text: "Locked. Everyone can pay their share now." });
     await refreshCard(ref);
   });
+
+  // Inline mode: type @bot 15000 NGN lunch in any chat, pick the result, and the bill is sent there.
+  // Inline queries fire on every keystroke, so nothing is created until the person actually picks the result.
+  const n = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const hint = (title: string, text: string) => ({ type: "article" as const, id: "hint", title, description: text, input_message_content: { message_text: `${title}\n${text}` } });
+
+  bot.on("inline_query", async (ctx) => {
+    const opts = { cache_time: 0, is_personal: true };
+    if (!(await hasPayoutWallet(ctx.from.id))) {
+      return ctx.answerInlineQuery([], { ...opts, button: { text: "Set where you get paid first", start_parameter: "wallet" } });
+    }
+    const parsed = parseInlineBill(ctx.inlineQuery.query);
+    if (!parsed) return ctx.answerInlineQuery([hint("Type an amount and currency", "e.g. 15000 NGN lunch, or 60k NGN dinner split 4")], opts);
+    if ("error" in parsed) return ctx.answerInlineQuery([hint("Keep typing…", parsed.error)], opts);
+
+    const how = parsed.collect ? "split between whoever joins" : parsed.shares ? `split ${parsed.shares} ways` : "one payer";
+    return ctx.answerInlineQuery([{
+      type: "article", id: "bill",
+      title: `Bill ${n(parsed.amount)} ${parsed.currency}${parsed.note ? ` · ${parsed.note}` : ""}`,
+      description: `${how}. Tap to send.`,
+      // Telegram only lets us edit this message later if it was sent with a button, so it carries a placeholder one.
+      input_message_content: { message_text: `${parsed.note || "Payment request"}\n${n(parsed.amount)} ${parsed.currency}\nCreating the payment link…` },
+      reply_markup: { inline_keyboard: [[{ text: "Creating link…", callback_data: "noop" }]] },
+    }], opts);
+  });
+
+  bot.on("chosen_inline_result", async (ctx) => {
+    const messageId = ctx.chosenInlineResult.inline_message_id;
+    const parsed = parseInlineBill(ctx.chosenInlineResult.query);
+    if (ctx.chosenInlineResult.result_id !== "bill" || !messageId || !parsed || "error" in parsed) return;
+    try {
+      const bill = await createBill({ creatorId: ctx.from.id, ...parsed, creatorIn: false, inlineMessageId: messageId });
+      const card = billCard(bill, await getSlots(bill.ref), await getMembers(bill.ref));
+      await ctx.api.editMessageTextInline(messageId, card, { reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!) } });
+    } catch (e) {
+      await ctx.api.editMessageTextInline(messageId, `I couldn't create that bill: ${(e as Error).message}`).catch(() => undefined);
+    }
+  });
+
+  bot.callbackQuery("noop", (ctx) => ctx.answerCallbackQuery({ text: "One moment, making the payment link." }));
 
   bot.command("bill", async (ctx) => {
     if (!ctx.match.trim()) return ctx.reply("Tell me the bill, e.g. /bill 60000 NGN dinner split 4");
