@@ -9,6 +9,7 @@ Splitting:
 - Split between whoever turns up, headcount unknown ("whoever's in", "everyone who joins", "I don't know how many"): set collect to true.
 - People tagged with @ in the message are handled separately and are the only ones charged; just give the total and currency, and ignore tags.
 - If the user is one of the people splitting and should not pay themselves ("I'm in too", "including me", "my share is covered"), set creator_in to true. For allocations, instead mark the user's own entry with mine true. When creator_in is true, shares counts the user too.
+- If the money should go to a different wallet than the user's own ("pay it to 9Wz…", "send to this address"), set pay_to to that address exactly; never invent one.
 If amount or currency is missing or ambiguous, ask one short question instead of guessing. For anything unrelated, reply briefly and steer back to bills.`;
 
 const tools: Groq.Chat.Completions.ChatCompletionTool[] = [
@@ -34,6 +35,7 @@ const tools: Groq.Chat.Completions.ChatCompletionTool[] = [
             },
           },
           collect: { type: "boolean", description: "Let people tap Join, then divide the total between them" },
+          pay_to: { type: "string", description: "A Solana wallet address the money should go to instead of the user's own. Only when the user says to pay a different wallet." },
           creator_in: { type: "boolean", description: "The user is one of the people splitting, so their own share is already covered" },
         },
         required: ["currency"],
@@ -68,12 +70,13 @@ export function createAgent(apiKey: string, model: string) {
 
     // Model output is untrusted: createBill re-validates amount and currency.
     try {
-      const args = JSON.parse(call.function.arguments) as { amount: number; currency: string; note?: string; shares?: number; allocations?: { name: string; amount: number; mine?: boolean }[]; collect?: boolean; creator_in?: boolean };
+      const args = JSON.parse(call.function.arguments) as { amount: number; currency: string; note?: string; shares?: number; allocations?: { name: string; amount: number; mine?: boolean }[]; collect?: boolean; creator_in?: boolean; pay_to?: string };
       const bill = await createBill({
         creatorId: userId, currency: String(args.currency), note: args.note, chatId,
         amount: args.amount === undefined ? undefined : Number(args.amount),
         allocations: args.allocations?.map((x) => ({ name: String(x.name), amount: Number(x.amount), mine: !!x.mine })),
         // Tagged people are the only ones charged, an equal share each; the model's own split guess is ignored then.
+        payTo: args.pay_to ? String(args.pay_to) : undefined,
         targets: tagged.targets, collect: tagged.targets.length ? false : !!args.collect,
         shares: tagged.targets.length ? undefined : args.shares === undefined ? undefined : Number(args.shares),
         creatorIn: !!args.creator_in || tagged.selfTagged,

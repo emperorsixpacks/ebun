@@ -75,6 +75,9 @@ In **any** chat, even one without the bot, type:
 ```
 Pick the suggestion. The message briefly says "Creating the payment link…", then becomes the real card. Also try `@with_ebun_bot 60k NGN dinner split 4` and `@with_ebun_bot 60k NGN dinner whoever's in`.
 
+### H2. Paying someone else's wallet
+Send `/bill 90000 NGN restaurant split 3 to <any Solana address>`. You don't need your own `/wallet` set. The card says "Paid out to wallet 9WzD…AWWM", and the checkout says "Requested by <you>" and warns that the payment goes to that wallet, not to you.
+
 ### I. Things that should be refused
 - Paying the same bill twice with the same account: "already paid your share".
 - Two people racing for the same share: the second is told the share was taken, before any money moves.
