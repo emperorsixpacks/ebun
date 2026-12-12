@@ -5,7 +5,7 @@ Ebun is a Telegram bot plus a Mini App. A person owes a bill in a local currency
 ## 0. What you need
 
 - Telegram on your phone (the Mini App only opens inside Telegram).
-- A Solana wallet app that supports WalletConnect (Phantom, Solflare, Backpack).
+- A Solana wallet app that can open from inside Telegram: Trust Wallet, Backpack, OKX, Bitget, Exodus or Jupiter. Phantom and Solflare can't connect from inside Telegram yet (Reown has no phone link for them), so the app hides them.
 - A small amount of real money on Solana mainnet: about 0.02 SOL for fees, plus any token to pay with (USDC is simplest).
 - Ideally two Telegram accounts (or a friend), one to bill and one to pay.
 
