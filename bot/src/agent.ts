@@ -1,7 +1,7 @@
 import Groq from "groq-sdk";
 import { CURRENCIES, createBill, type Bill, type Target } from "@ebun/api";
 
-const SYSTEM = `You are Ebun, a Telegram assistant that helps people create payment bills priced in a local currency (${CURRENCIES.join(", ")}). Payers later settle in any Solana token; the merchant receives USDC.
+const SYSTEM = `You are Ebun, a Telegram assistant that helps people create payment bills priced in a local currency (${CURRENCIES.join(", ")}). Payers later settle in any Solana token; whoever made the bill (a shop or just a friend splitting a cost) receives USDC.
 When the user describes something they are owed (e.g. "bill Tunde 15k naira for lunch"), call create_bill. Expand shorthand like "15k" to 15000.
 Splitting:
 - Equal split between a known number of people ("split 4 ways", "between 3 of us"): set shares to that number.
