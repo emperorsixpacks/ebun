@@ -2,23 +2,40 @@ import Groq from "groq-sdk";
 import { CURRENCIES, createBill, type Bill } from "@ebun/api";
 
 const SYSTEM = `You are Ebun, a Telegram assistant that helps people create payment bills priced in a local currency (${CURRENCIES.join(", ")}). Payers later settle in any Solana token; the merchant receives USDC.
-When the user describes something they are owed (e.g. "bill Tunde 15k naira for lunch"), call create_bill. Expand shorthand like "15k" to 15000. If the bill is to be split between several people ("split 4 ways", "between 3 of us"), set shares to the number of people paying, counting the user if they are paying too; otherwise leave it out. If amount or currency is missing or ambiguous, ask one short question instead of guessing. For anything unrelated, reply briefly and steer back to bills.`;
+When the user describes something they are owed (e.g. "bill Tunde 15k naira for lunch"), call create_bill. Expand shorthand like "15k" to 15000.
+Splitting:
+- Equal split between a known number of people ("split 4 ways", "between 3 of us"): set shares to that number.
+- Different amount per person ("Ada 25k, Tunde 15k, Bola 20k"): set allocations, one entry per person; do not set amount.
+- Split between whoever turns up, headcount unknown ("whoever's in", "everyone who joins", "I don't know how many"): set collect to true.
+- If the user is one of the people splitting and should not pay themselves ("I'm in too", "including me", "my share is covered"), set creator_in to true. For allocations, instead mark the user's own entry with mine true. When creator_in is true, shares counts the user too.
+If amount or currency is missing or ambiguous, ask one short question instead of guessing. For anything unrelated, reply briefly and steer back to bills.`;
 
 const tools: Groq.Chat.Completions.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
       name: "create_bill",
-      description: "Create a payment bill",
+      description: "Create a payment bill, optionally split between people",
       parameters: {
         type: "object",
         properties: {
-          amount: { type: "number", description: "Amount in the bill currency" },
+          amount: { type: "number", description: "Total in the bill currency. Omit when allocations are given." },
           currency: { type: "string", enum: [...CURRENCIES] },
           note: { type: "string", description: "What the bill is for" },
-          shares: { type: "integer", minimum: 1, maximum: 50, description: "Number of equal shares when the bill is split between people. Omit for a single payer." },
+          shares: { type: "integer", minimum: 1, maximum: 50, description: "Equal split between this many people" },
+          allocations: {
+            type: "array",
+            description: "A different amount per person",
+            items: {
+              type: "object",
+              properties: { name: { type: "string" }, amount: { type: "number" }, mine: { type: "boolean", description: "True for the user's own share" } },
+              required: ["name", "amount"],
+            },
+          },
+          collect: { type: "boolean", description: "Let people tap Join, then divide the total between them" },
+          creator_in: { type: "boolean", description: "The user is one of the people splitting, so their own share is already covered" },
         },
-        required: ["amount", "currency"],
+        required: ["currency"],
       },
     },
   },
@@ -50,8 +67,14 @@ export function createAgent(apiKey: string, model: string) {
 
     // Model output is untrusted: createBill re-validates amount and currency.
     try {
-      const args = JSON.parse(call.function.arguments) as { amount: number; currency: string; note?: string; shares?: number };
-      const bill = await createBill({ creatorId: userId, amount: Number(args.amount), currency: String(args.currency), note: args.note, shares: args.shares === undefined ? undefined : Number(args.shares), chatId });
+      const args = JSON.parse(call.function.arguments) as { amount: number; currency: string; note?: string; shares?: number; allocations?: { name: string; amount: number; mine?: boolean }[]; collect?: boolean; creator_in?: boolean };
+      const bill = await createBill({
+        creatorId: userId, currency: String(args.currency), note: args.note, chatId,
+        amount: args.amount === undefined ? undefined : Number(args.amount),
+        shares: args.shares === undefined ? undefined : Number(args.shares),
+        allocations: args.allocations?.map((x) => ({ name: String(x.name), amount: Number(x.amount), mine: !!x.mine })),
+        collect: !!args.collect, creatorIn: !!args.creator_in,
+      });
       return {
         text: "Bill created.",
         bill,
