@@ -21,6 +21,8 @@ export interface Bill {
   mode: BillMode;
   chatId: number | null;
   messageId: number | null;
+  /** Set instead of chat + message ids when the bill was sent from inline mode. */
+  inlineMessageId: string | null;
   createdAt: Date;
 }
 
@@ -44,13 +46,13 @@ export interface Member { id: number; name: string }
 interface Row {
   ref: string; creator_id: string; amount: string; currency: Currency; note: string;
   merchant_wallet: string | null; status: BillStatus; mode: BillMode; created_at: Date;
-  chat_id: string | null; message_id: string | null;
+  chat_id: string | null; message_id: string | null; inline_message_id: string | null;
 }
 
 const toBill = (r: Row): Bill => ({
   ref: r.ref, creatorId: Number(r.creator_id), amount: Number(r.amount), currency: r.currency,
   note: r.note, merchantWallet: r.merchant_wallet, status: r.status, mode: r.mode, createdAt: r.created_at,
-  chatId: r.chat_id === null ? null : Number(r.chat_id), messageId: r.message_id === null ? null : Number(r.message_id),
+  chatId: r.chat_id === null ? null : Number(r.chat_id), messageId: r.message_id === null ? null : Number(r.message_id), inlineMessageId: r.inline_message_id,
 });
 
 export async function upsertUser(u: { id: number; username?: string; firstName?: string }) {
@@ -77,6 +79,7 @@ export interface NewBill {
   amount?: number;
   note?: string;
   chatId?: number;
+  inlineMessageId?: string;
   /** Equal split between this many people. */
   shares?: number;
   /** Custom split: an amount per person. The bill total is their sum. */
@@ -130,9 +133,9 @@ export async function createBill(input: NewBill): Promise<Bill> {
   try {
     await client.query("begin");
     const { rows } = await client.query<Row>(
-      `insert into bills (ref, creator_id, amount, currency, note, merchant_wallet, chat_id, mode, status)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *`,
-      [ref, input.creatorId, total.toFixed(2), currency, (input.note ?? "").slice(0, 200), user.payout_wallet, input.chatId ?? null, mode, mode === "join" ? "collecting" : "open"],
+      `insert into bills (ref, creator_id, amount, currency, note, merchant_wallet, chat_id, mode, status, inline_message_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
+      [ref, input.creatorId, total.toFixed(2), currency, (input.note ?? "").slice(0, 200), user.payout_wallet, input.chatId ?? null, mode, mode === "join" ? "collecting" : "open", input.inlineMessageId ?? null],
     );
     for (const [i, s] of slots.entries()) {
       await client.query("insert into bill_slots (bill_ref, position, label, amount, status) values ($1, $2, $3, $4, $5)", [ref, i + 1, s.label, s.amount.toFixed(2), s.covered ? "covered" : "open"]);
@@ -258,4 +261,10 @@ export async function lockBill(ref: string, userId: number): Promise<Bill> {
     await client.query("rollback");
     throw e;
   } finally { client.release(); }
+}
+
+/** Has this person said where they want to be paid? Inline mode needs to know before offering to make a bill. */
+export async function hasPayoutWallet(userId: number): Promise<boolean> {
+  const { rows } = await db().query<{ payout_wallet: string | null }>("select payout_wallet from users where telegram_id = $1", [userId]);
+  return !!rows[0]?.payout_wallet;
 }

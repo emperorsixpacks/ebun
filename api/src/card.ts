@@ -53,13 +53,15 @@ export async function botUsername(): Promise<string | undefined> {
 export async function refreshCard(ref: string): Promise<void> {
   const token = env().BOT_TOKEN;
   const bill = await getBill(ref);
-  if (!token || !bill || bill.chatId === null || bill.messageId === null) return;
+  if (!token || !bill) return;
+  const where = bill.inlineMessageId ? { inline_message_id: bill.inlineMessageId } : bill.chatId !== null && bill.messageId !== null ? { chat_id: bill.chatId, message_id: bill.messageId } : undefined;
+  if (!where) return;
   const [user, slots, members] = await Promise.all([botUsername(), getSlots(ref), getMembers(ref)]);
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/editMessageText`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        chat_id: bill.chatId, message_id: bill.messageId, text: billCard(bill, slots, members),
+        ...where, text: billCard(bill, slots, members),
         reply_markup: { inline_keyboard: user ? cardKeyboard(bill, user) : [] },
       }),
       signal: AbortSignal.timeout(8_000),

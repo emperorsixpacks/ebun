@@ -82,3 +82,13 @@ test("bad splits are refused", { skip }, async () => {
   await assert.rejects(bills.createBill({ creatorId: HOST, currency: "NGN", allocations: [{ name: "A", amount: 5, mine: true }, { name: "B", amount: 5, mine: true }] }), /Only one share/);
   await assert.rejects(bills.createBill({ creatorId: 999, amount: 10, currency: "NGN" }), /Set where you get paid/);
 });
+
+test("a bill sent from inline mode remembers its inline message and can be split", { skip }, async () => {
+  const b = await bills.createBill({ creatorId: HOST, amount: 15000, currency: "NGN", note: "lunch", shares: 3, inlineMessageId: "inline-abc" });
+  assert.equal(b.inlineMessageId, "inline-abc");
+  assert.equal(b.chatId, null);
+  assert.equal((await bills.getBill(b.ref))!.inlineMessageId, "inline-abc");
+  assert.equal((await bills.getSlots(b.ref)).length, 3);
+  assert.equal(await bills.hasPayoutWallet(HOST), true);
+  assert.equal(await bills.hasPayoutWallet(STRANGER), false);
+});

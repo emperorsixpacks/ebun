@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseInlineBill } from "./parse.js";
+
+test("an empty query is not an error, just nothing yet", () => assert.equal(parseInlineBill("  "), null));
+
+test("amount, currency and note", () => {
+  assert.deepEqual(parseInlineBill("15000 NGN lunch"), { amount: 15000, currency: "NGN", note: "lunch" });
+  assert.deepEqual(parseInlineBill("15k ngn jollof and drinks"), { amount: 15000, currency: "NGN", note: "jollof and drinks" });
+  assert.deepEqual(parseInlineBill("1,250.50 EUR"), { amount: 1250.5, currency: "EUR", note: "" });
+  assert.deepEqual(parseInlineBill("1.5k GBP rent"), { amount: 1500, currency: "GBP", note: "rent" });
+  assert.deepEqual(parseInlineBill("20 CAD"), { amount: 20, currency: "CAD", note: "" });
+});
+
+test("split between a number of people", () => {
+  assert.deepEqual(parseInlineBill("60000 NGN dinner split 4"), { amount: 60000, currency: "NGN", note: "dinner", shares: 4 });
+  assert.deepEqual(parseInlineBill("90 CAD cabin split between 3 ways"), { amount: 90, currency: "CAD", note: "cabin", shares: 3 });
+  assert.equal((parseInlineBill("90 CAD cabin 5 ways") as { shares: number }).shares, 5);
+});
+
+test("join first when the headcount is unknown", () => {
+  assert.deepEqual(parseInlineBill("60000 NGN dinner whoever's in"), { amount: 60000, currency: "NGN", note: "dinner", collect: true });
+  assert.equal((parseInlineBill("60k NGN dinner join") as { collect: boolean }).collect, true);
+});
+
+test("half-typed or wrong queries explain what is missing instead of making a bill", () => {
+  for (const q of ["15000", "lunch", "15000 XYZ lunch", "0 NGN x", "60000 NGN dinner split 1", "60000 NGN dinner split 99"]) {
+    assert.ok("error" in (parseInlineBill(q) as object), q);
+  }
+});

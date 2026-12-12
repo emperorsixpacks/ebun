@@ -5,7 +5,7 @@ import { claimable, shareOf, type Bill, type Slot } from "./bills.js";
 
 const bill = (o: Partial<Bill> = {}): Bill => ({
   ref: "r", creatorId: 1, amount: 60000, currency: "NGN", note: "Dinner", merchantWallet: "w", status: "open", mode: "equal",
-  chatId: null, messageId: null, createdAt: new Date(), ...o,
+  chatId: null, messageId: null, inlineMessageId: null, createdAt: new Date(), ...o,
 });
 const slot = (position: number, o: Partial<Slot> = {}): Slot => ({
   id: position, billRef: "r", position, label: "", amount: 15000, userId: null, status: "open", payerId: null, payerName: null, claimedAt: null, ...o,
