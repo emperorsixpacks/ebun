@@ -42,3 +42,13 @@ test("protected routes refuse unauthenticated calls", async () => {
     assert.equal((await app.request(path, { method })).status, 401, `${method} ${path}`);
   }
 });
+
+test("creating a bill needs a verified user and a valid body", async () => {
+  const post = (body: unknown, auth?: string) => app.request("/bills", { method: "POST", headers: { "content-type": "application/json", ...(auth ? { authorization: auth } : {}) }, body: JSON.stringify(body) });
+  assert.equal((await post({ currency: "NGN", mode: "equal", amount: 5 })).status, 401);
+  const auth = `tma ${initData({ auth_date: now(), user })}`;
+  assert.equal((await post({ currency: "XYZ", mode: "equal", amount: 5 }, auth)).status, 400);
+  assert.equal((await post({ currency: "NGN", mode: "wild", amount: 5 }, auth)).status, 400);
+  assert.equal((await post({ currency: "NGN", mode: "equal", amount: -5 }, auth)).status, 400);
+  assert.equal((await post({ currency: "NGN", mode: "custom", allocations: [{ name: "A", amount: 0 }] }, auth)).status, 400);
+});

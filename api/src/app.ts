@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import { claimable, getBill, getMembers, getSlots, upsertUser } from "./bills.js";
+import { CURRENCIES, claimable, createBill, getBill, getMembers, getSlots, hasPayoutWallet, upsertUser } from "./bills.js";
 import { AuthError, verifyInitData } from "./auth/telegram.js";
 import { HttpError } from "./errors.js";
 import { issueQuote } from "./quotes.js";
@@ -44,6 +44,34 @@ export function createApp(cfg: AppConfig) {
   });
 
   app.get("/me", requireAuth, (c) => c.json({ id: c.get("userId") }));
+
+  app.get("/me/wallet", requireAuth, async (c) => c.json({ set: await hasPayoutWallet(c.get("userId")) }));
+
+  // The bill form in the Mini App. The creator is always the verified Telegram user, never a field in the body.
+  const newBill = z.object({
+    currency: z.enum(CURRENCIES),
+    note: z.string().max(200).optional(),
+    mode: z.enum(["equal", "custom", "join"]),
+    amount: z.number().positive().optional(),
+    shares: z.number().int().min(1).max(50).optional(),
+    allocations: z.array(z.object({ name: z.string().max(40), amount: z.number().positive(), mine: z.boolean().optional() })).max(50).optional(),
+    creatorIn: z.boolean().optional(),
+  });
+  app.post("/bills", requireAuth, async (c) => {
+    const body = newBill.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "That bill isn't valid. Check the amount, currency and people." }, 400);
+    const b = body.data;
+    try {
+      const bill = await createBill({
+        creatorId: c.get("userId"), currency: b.currency, note: b.note, creatorIn: b.creatorIn,
+        amount: b.mode === "custom" ? undefined : b.amount, shares: b.mode === "equal" ? b.shares : undefined,
+        allocations: b.mode === "custom" ? b.allocations : undefined, collect: b.mode === "join",
+      });
+      return c.json({ ref: bill.ref });
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+  });
 
   app.get("/bills/:ref", requireAuth, async (c) => {
     const bill = await getBill(c.req.param("ref"));

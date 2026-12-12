@@ -28,3 +28,10 @@ test("half-typed or wrong queries explain what is missing instead of making a bi
     assert.ok("error" in (parseInlineBill(q) as object), q);
   }
 });
+
+import { isBillRef } from "./parse.js";
+test("a bill ref is 8 url-safe characters", () => {
+  assert.equal(isBillRef("aB3_-xYz"), true);
+  assert.equal(isBillRef("15000 NGN lunch"), false);
+  assert.equal(isBillRef("short"), false);
+});
