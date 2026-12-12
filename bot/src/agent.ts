@@ -1,5 +1,5 @@
 import Groq from "groq-sdk";
-import { CURRENCIES, createBill, type Bill } from "@ebun/api";
+import { CURRENCIES, createBill, type Bill, type Target } from "@ebun/api";
 
 const SYSTEM = `You are Ebun, a Telegram assistant that helps people create payment bills priced in a local currency (${CURRENCIES.join(", ")}). Payers later settle in any Solana token; the merchant receives USDC.
 When the user describes something they are owed (e.g. "bill Tunde 15k naira for lunch"), call create_bill. Expand shorthand like "15k" to 15000.
@@ -7,6 +7,7 @@ Splitting:
 - Equal split between a known number of people ("split 4 ways", "between 3 of us"): set shares to that number.
 - Different amount per person ("Ada 25k, Tunde 15k, Bola 20k"): set allocations, one entry per person; do not set amount.
 - Split between whoever turns up, headcount unknown ("whoever's in", "everyone who joins", "I don't know how many"): set collect to true.
+- People tagged with @ in the message are handled separately and are the only ones charged; just give the total and currency, and ignore tags.
 - If the user is one of the people splitting and should not pay themselves ("I'm in too", "including me", "my share is covered"), set creator_in to true. For allocations, instead mark the user's own entry with mine true. When creator_in is true, shares counts the user too.
 If amount or currency is missing or ambiguous, ask one short question instead of guessing. For anything unrelated, reply briefly and steer back to bills.`;
 
@@ -49,7 +50,7 @@ export interface AgentResult {
 export function createAgent(apiKey: string, model: string) {
   const groq = new Groq({ apiKey });
 
-  return async function run(userId: number, text: string, chatId?: number): Promise<AgentResult> {
+  return async function run(userId: number, text: string, chatId?: number, tagged: { targets: Target[]; selfTagged: boolean } = { targets: [], selfTagged: false }): Promise<AgentResult> {
     const res = await groq.chat.completions.create({
       model,
       temperature: 0,
@@ -71,9 +72,11 @@ export function createAgent(apiKey: string, model: string) {
       const bill = await createBill({
         creatorId: userId, currency: String(args.currency), note: args.note, chatId,
         amount: args.amount === undefined ? undefined : Number(args.amount),
-        shares: args.shares === undefined ? undefined : Number(args.shares),
         allocations: args.allocations?.map((x) => ({ name: String(x.name), amount: Number(x.amount), mine: !!x.mine })),
-        collect: !!args.collect, creatorIn: !!args.creator_in,
+        // Tagged people are the only ones charged, an equal share each; the model's own split guess is ignored then.
+        targets: tagged.targets, collect: tagged.targets.length ? false : !!args.collect,
+        shares: tagged.targets.length ? undefined : args.shares === undefined ? undefined : Number(args.shares),
+        creatorIn: !!args.creator_in || tagged.selfTagged,
       });
       return {
         text: "Bill created.",

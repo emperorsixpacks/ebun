@@ -1,5 +1,5 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
-import { billCard, cardKeyboard, claimable, createBill, getBill, getMembers, getSlots, hasPayoutWallet, isBillRef, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setInlineMessage, setPayoutWallet, upsertUser, type Bill } from "@ebun/api";
+import { billCard, cardKeyboard, claimable, createBill, getBill, getMembers, getSlots, hasPayoutWallet, isBillRef, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setInlineMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent } from "./agent.js";
 
 export interface BotConfig { token: string; groqKey: string; groqModel: string; webappUrl?: string }
@@ -25,9 +25,34 @@ export function createBot(cfg: BotConfig) {
     await setBillMessage(bill.ref, sent.chat.id, sent.message_id);
   }
 
+  /** The people @-tagged in a message. Only they get a share, so a group bill never charges everyone by accident. */
+  function tagged(ctx: Context) {
+    const msg = ctx.msg;
+    const targets: Target[] = [];
+    let selfTagged = false;
+    const seen = new Set<string>();
+    for (const e of msg?.entities ?? []) {
+      if (e.type === "mention") {
+        const username = msg!.text!.slice(e.offset + 1, e.offset + e.length);
+        const key = username.toLowerCase();
+        if (key === ctx.me.username?.toLowerCase() || seen.has(key)) continue;
+        seen.add(key);
+        if (key === ctx.from?.username?.toLowerCase()) selfTagged = true;
+        else targets.push({ username, name: `@${username}` });
+      } else if (e.type === "text_mention" && e.user && !e.user.is_bot) {
+        if (e.user.id === ctx.from?.id) selfTagged = true;
+        else if (!seen.has(`id${e.user.id}`)) { seen.add(`id${e.user.id}`); targets.push({ userId: e.user.id, name: e.user.first_name, username: e.user.username }); }
+      }
+    }
+    return { targets, selfTagged };
+  }
+
   async function createFromText(ctx: Context, text: string) {
     await ctx.replyWithChatAction("typing");
-    const result = await agent(ctx.from!.id, text, ctx.chat!.id);
+    const people = tagged(ctx);
+    // The tags are handled separately, so the model sees the bill without them.
+    const clean = people.targets.length || people.selfTagged ? text.replace(/@\w+/g, " ").replace(/\s+/g, " ").trim() : text;
+    const result = await agent(ctx.from!.id, clean, ctx.chat!.id, people);
     if (!result.bill) return ctx.reply(result.text);
     return postBill(ctx, result.bill);
   }
@@ -37,7 +62,7 @@ export function createBot(cfg: BotConfig) {
     if (ref === "new" && cfg.webappUrl) return ctx.reply("Make a bill with the form: set the amount, split it and choose where to send it.", { reply_markup: new InlineKeyboard().webApp("Open the bill form", `${cfg.webappUrl}/?new=1`) });
     if (ref === "wallet") return ctx.reply("Send /wallet followed by the Solana address where you want to receive USDC.\nThen type @" + ctx.me.username + " 15000 NGN lunch in any chat to send a bill.");
     if (!ref) {
-      return ctx.reply("Hi, I'm Ebun. I turn a bill into a link anyone can pay with any Solana token.\n\nSet where you get paid: /wallet <address>\nThen say what you're owed: “bill 15000 NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, or “60k dinner, whoever's in”.\nIn any chat, type @" + ctx.me.username + " 15000 NGN lunch to send a bill, no need to add me.");
+      return ctx.reply("Hi, I'm Ebun. I turn a bill into a link anyone can pay with any Solana token.\n\nSet where you get paid: /wallet <address>\nThen say what you're owed: “bill 15000 NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde”.\nIn any chat, type @" + ctx.me.username + " 15000 NGN lunch to send a bill, no need to add me.");
     }
     const bill = await getBill(ref);
     if (!bill) return ctx.reply("I couldn't find that bill. Check the link or ask for a new one.");
@@ -48,8 +73,8 @@ export function createBot(cfg: BotConfig) {
     if (bill.status === "collecting") return ctx.reply(`${card}\n\nOnce the host locks the split, tap the link again to pay your share.`);
     if (bill.status !== "open" || !cfg.webappUrl) return ctx.reply(card);
     if (slots.some((s) => s.payerId === me)) return ctx.reply(`${card}\n\nYou've already paid your share.`);
-    const options = slots.filter((s) => claimable(s, me));
-    if (!options.length) return ctx.reply(`${card}\n\n${bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : "Every share has been taken."}`);
+    const options = slots.filter((s) => claimable(s, me, ctx.from!.username));
+    if (!options.length) return ctx.reply(`${card}\n\n${bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : slots.some((s) => s.userId !== null || s.username !== null) ? "This bill is for specific people, and you're not one of them." : "Every share has been taken."}`);
     const mine = bill.mode === "custom" ? "" : `Your share: ${options[0]!.amount.toLocaleString()} ${bill.currency}\n\n`;
     return ctx.reply(`${mine}${card}`, {
       reply_markup: new InlineKeyboard().webApp(slots.length > 1 ? "Pay my share" : "Pay", `${cfg.webappUrl}/?bill=${bill.ref}`),
@@ -130,7 +155,8 @@ export function createBot(cfg: BotConfig) {
     const parsed = parseInlineBill(ctx.chosenInlineResult.query);
     if (ctx.chosenInlineResult.result_id !== "bill" || !messageId || !parsed || "error" in parsed) return;
     try {
-      const bill = await createBill({ creatorId: ctx.from.id, ...parsed, creatorIn: false, inlineMessageId: messageId });
+      const { targets, ...rest } = parsed;
+      const bill = await createBill({ creatorId: ctx.from.id, ...rest, targets: targets?.map((u) => ({ username: u, name: `@${u}` })), creatorIn: false, inlineMessageId: messageId });
       const card = billCard(bill, await getSlots(bill.ref), await getMembers(bill.ref));
       await ctx.api.editMessageTextInline(messageId, card, { reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!) } });
     } catch (e) {
@@ -163,7 +189,7 @@ export function createBot(cfg: BotConfig) {
     return ctx.reply(`Done. Bills you create from now on pay out USDC to ${address.slice(0, 4)}…${address.slice(-4)}.\nPayments go straight to that wallet and can't be reversed, so check it's one you control. Bills you already made keep their old wallet.`);
   });
 
-  bot.command("help", (ctx) => ctx.reply("Set where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, or “60k dinner, whoever's in” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. /new opens a form for anything fiddly. In a group, use /bill and everyone taps “Pay my share”."));
+  bot.command("help", (ctx) => ctx.reply("Set where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. /new opens a form for anything fiddly. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet."));
 
   bot.on("message:text", async (ctx) => {
     // In a group only react when someone mentions the bot; in private, every message is a request.
