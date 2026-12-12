@@ -18,7 +18,8 @@ export function billCard(bill: Bill, slots: Slot[], members: Member[] = []): str
   if (slots.length <= 1) return `${title}\n${total}${finished || "\nWaiting for payment"}`;
 
   const paid = slots.filter(done).length;
-  if (bill.mode === "equal") {
+  const named = slots.some((s) => s.label && s.status !== "covered");
+  if (bill.mode === "equal" && !named) {
     const bar = slots.map((s) => (done(s) ? "✅" : "⬜")).join("");
     const names = slots.filter(done).map((s) => s.payerName || s.label).filter(Boolean);
     return `${title}\n${total} split ${slots.length} ways: ${n(slots[0]!.amount)} each\n${bar}  ${paid} of ${slots.length} paid${names.length ? `\nPaid: ${names.join(", ")}` : ""}${finished}`;

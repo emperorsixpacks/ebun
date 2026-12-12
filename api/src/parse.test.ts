@@ -35,3 +35,8 @@ test("a bill ref is 8 url-safe characters", () => {
   assert.equal(isBillRef("15000 NGN lunch"), false);
   assert.equal(isBillRef("short"), false);
 });
+
+test("@names are the only people charged, and are taken out of the note", () => {
+  assert.deepEqual(parseInlineBill("40000 NGN dinner @adaeze @Tunde_99 thanks"), { amount: 40000, currency: "NGN", note: "dinner thanks", targets: ["adaeze", "tunde_99"] });
+  assert.equal((parseInlineBill("40000 NGN dinner split 4 @adaeze") as { shares?: number }).shares, undefined, "tags win over a headcount");
+});

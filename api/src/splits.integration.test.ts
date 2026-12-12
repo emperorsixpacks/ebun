@@ -92,3 +92,30 @@ test("a bill sent from inline mode remembers its inline message and can be split
   assert.equal(await bills.hasPayoutWallet(HOST), true);
   assert.equal(await bills.hasPayoutWallet(STRANGER), false);
 });
+
+test("tagging people charges only them: an equal share each, and nobody else can pay", { skip }, async () => {
+  const b = await bills.createBill({
+    creatorId: HOST, amount: 60000, currency: "NGN", note: "dinner", creatorIn: true,
+    targets: [{ username: "Ada_Pay", name: "@Ada_Pay" }, { userId: TUNDE, name: "Tunde" }],
+  });
+  const slots = await bills.getSlots(b.ref);
+  assert.equal(slots.length, 3);
+  assert.ok(slots.every((s) => s.amount === 20000), "split between 2 tagged + the host");
+  assert.deepEqual(slots.map((s) => s.status), ["covered", "open", "open"]);
+  // The tagged @username can pay, by username; a stranger cannot.
+  await bills.upsertUser({ id: ADA, username: "ada_pay", firstName: "Ada" });
+  assert.equal((await bills.pickSlot(b.ref, ADA)).slot.username, "ada_pay");
+  assert.equal(await bills.claimSlot((await bills.pickSlot(b.ref, ADA)).slot.id, ADA), true);
+  await assert.rejects(bills.pickSlot(b.ref, STRANGER), /specific people/);
+  // The id-tagged person gets their own slot, not Ada's.
+  assert.equal((await bills.pickSlot(b.ref, TUNDE)).slot.userId, TUNDE);
+  const adaSlot = slots.find((s) => s.username === "ada_pay")!;
+  assert.equal(await bills.claimSlot(adaSlot.id, STRANGER), false, "a stranger can't claim a reserved share");
+});
+
+test("in a custom split, @username names and tagged names reserve that person's share", { skip }, async () => {
+  const b = await bills.createBill({ creatorId: HOST, currency: "GBP", allocations: [{ name: "@Bola_X", amount: 10 }, { name: "Walk-in", amount: 5 }] });
+  const slots = await bills.getSlots(b.ref);
+  assert.equal(slots[0]!.username, "bola_x");
+  assert.equal(slots[1]!.username, null);
+});

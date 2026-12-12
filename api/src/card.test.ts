@@ -8,7 +8,7 @@ const bill = (o: Partial<Bill> = {}): Bill => ({
   chatId: null, messageId: null, inlineMessageId: null, createdAt: new Date(), ...o,
 });
 const slot = (position: number, o: Partial<Slot> = {}): Slot => ({
-  id: position, billRef: "r", position, label: "", amount: 15000, userId: null, status: "open", payerId: null, payerName: null, claimedAt: null, ...o,
+  id: position, billRef: "r", position, label: "", amount: 15000, userId: null, username: null, status: "open", payerId: null, payerName: null, claimedAt: null, ...o,
 });
 
 test("an equal split shows each share and how many have paid, counting the host's own share", () => {
@@ -53,4 +53,20 @@ test("only the right person can take a slot, and abandoned claims free themselve
   assert.equal(claimable(slot(1, { status: "paid" }), 5), false);
   assert.equal(claimable(slot(1, { status: "pending", claimedAt: new Date() }), 5), false);
   assert.equal(claimable(slot(1, { status: "pending", claimedAt: new Date(Date.now() - 10 * 60_000) }), 5), true);
+});
+
+test("a share reserved for a tagged person can only be paid by them, by id or @username", () => {
+  const byName = slot(1, { username: "ada" });
+  assert.equal(claimable(byName, 5, "Ada"), true, "username match ignores case");
+  assert.equal(claimable(byName, 5, "tunde"), false);
+  assert.equal(claimable(byName, 5, null), false);
+  assert.equal(claimable(slot(1, { userId: 5 }), 5, null), true);
+  assert.equal(claimable(slot(1, { userId: 6, username: "ada" }), 5, "tunde"), false);
+});
+
+test("a bill with named people lists them instead of drawing a bar", () => {
+  const slots = [slot(1, { label: "@ada", amount: 20000, status: "paid", payerName: "Ada" }), slot(2, { label: "@tunde", amount: 20000 })];
+  const text = billCard(bill({ amount: 40000 }), slots);
+  assert.match(text, /✅ @ada: 20,000/);
+  assert.match(text, /⬜ @tunde: 20,000/);
 });

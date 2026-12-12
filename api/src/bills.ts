@@ -33,8 +33,9 @@ export interface Slot {
   position: number;
   label: string;
   amount: number;
-  /** When set, only this person may pay it. */
+  /** When set, only this person may pay it. Either their Telegram id or their @username (lowercase, no @). */
   userId: number | null;
+  username: string | null;
   status: SlotStatus;
   payerId: number | null;
   payerName: string | null;
@@ -73,6 +74,10 @@ export const shareOf = (total: number, people: number) => Math.ceil((total / peo
 
 export interface Allocation { name: string; amount: number; mine?: boolean }
 
+/** Someone tagged on a bill. Only they can pay their share. */
+export interface Target { username?: string; userId?: number; name: string }
+const handle = (v: string) => v.trim().replace(/^@/, "").toLowerCase();
+
 export interface NewBill {
   creatorId: number;
   currency: string;
@@ -86,6 +91,8 @@ export interface NewBill {
   allocations?: Allocation[];
   /** Join-first: people tap Join, then the host locks and the total is divided between them. */
   collect?: boolean;
+  /** Charge only these tagged people, an equal share each. Nobody else can pay. */
+  targets?: Target[];
   /** The host is one of the people splitting, so their own share counts as already paid. */
   creatorIn?: boolean;
 }
@@ -103,7 +110,8 @@ export async function createBill(input: NewBill): Promise<Bill> {
 
   let mode: BillMode = "equal";
   let total: number;
-  let slots: { label: string; amount: number; covered: boolean }[] = [];
+  let slots: { label: string; amount: number; covered: boolean; userId?: number; username?: string }[] = [];
+  const targets = (input.targets ?? []).filter((t) => t.userId !== input.creatorId);
 
   if (input.allocations?.length) {
     mode = "custom";
@@ -111,13 +119,26 @@ export async function createBill(input: NewBill): Promise<Bill> {
     if (a.length < 2 || a.length > 50) throw new Error("A custom split needs between 2 and 50 people.");
     for (const x of a) if (!okAmount(x.amount)) throw new Error(`The amount for ${x.name || "one person"} isn't valid.`);
     if (a.filter((x) => x.mine).length > 1) throw new Error("Only one share can be yours.");
-    slots = a.map((x) => ({ label: (x.name || "").trim().slice(0, 40), amount: Math.round(x.amount * 100) / 100, covered: !!x.mine }));
+    slots = a.map((x) => {
+      const name = (x.name || "").trim().slice(0, 40);
+      // A name that matches a tagged person, or is written as @username, reserves the share for them.
+      const hit = targets.find((t) => (t.username && handle(name) === handle(t.username)) || name.toLowerCase() === t.name.toLowerCase());
+      const username = hit?.username ? handle(hit.username) : name.startsWith("@") && !hit ? handle(name) : undefined;
+      return { label: name, amount: Math.round(x.amount * 100) / 100, covered: !!x.mine, userId: hit?.userId, username };
+    });
     total = Math.round(slots.reduce((s, x) => s + x.amount, 0) * 100) / 100;
     if (slots.every((x) => x.covered)) throw new Error("Someone other than you has to pay.");
   } else {
     if (!okAmount(input.amount ?? NaN)) throw new Error("Amount must be a positive number");
     total = Math.round(input.amount! * 100) / 100;
-    if (input.collect) {
+    if (targets.length) {
+      // Tagged people: an equal share each, plus the host's own covered share if they're in.
+      const people = targets.length + (input.creatorIn ? 1 : 0);
+      if (people > 50) throw new Error("You can tag up to 50 people.");
+      const each = shareOf(total, people);
+      if (input.creatorIn) slots.push({ label: hostName, amount: each, covered: true });
+      for (const t of targets) slots.push({ label: t.name.slice(0, 40), amount: each, covered: false, userId: t.userId, username: t.username ? handle(t.username) : undefined });
+    } else if (input.collect) {
       mode = "join";
     } else {
       const n = input.shares ?? 1;
@@ -137,8 +158,13 @@ export async function createBill(input: NewBill): Promise<Bill> {
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
       [ref, input.creatorId, total.toFixed(2), currency, (input.note ?? "").slice(0, 200), user.payout_wallet, input.chatId ?? null, mode, mode === "join" ? "collecting" : "open", input.inlineMessageId ?? null],
     );
+    for (const t of targets) if (t.userId) {
+      await client.query("insert into users (telegram_id, first_name) values ($1, $2) on conflict (telegram_id) do nothing", [t.userId, t.name]);
+    }
     for (const [i, s] of slots.entries()) {
-      await client.query("insert into bill_slots (bill_ref, position, label, amount, status) values ($1, $2, $3, $4, $5)", [ref, i + 1, s.label, s.amount.toFixed(2), s.covered ? "covered" : "open"]);
+      await client.query(
+        "insert into bill_slots (bill_ref, position, label, amount, status, user_id, username) values ($1, $2, $3, $4, $5, $6, $7)",
+        [ref, i + 1, s.label, s.amount.toFixed(2), s.covered ? "covered" : "open", s.userId ?? null, s.username ?? null]);
     }
     if (mode === "join" && input.creatorIn) await client.query("insert into bill_members (bill_ref, user_id) values ($1, $2)", [ref, input.creatorId]);
     await client.query("commit");
@@ -160,17 +186,17 @@ export async function setBillMessage(ref: string, chatId: number, messageId: num
 
 export async function getSlots(ref: string): Promise<Slot[]> {
   const { rows } = await db().query<{
-    id: number; bill_ref: string; position: number; label: string; amount: string; user_id: string | null; status: SlotStatus;
-    claimed_at: Date | null; payer_id: string | null; first_name: string | null; username: string | null;
+    id: number; bill_ref: string; position: number; label: string; amount: string; user_id: string | null; username: string | null; status: SlotStatus;
+    claimed_at: Date | null; payer_id: string | null; first_name: string | null; payer_username: string | null;
   }>(
-    `select s.*, q.payer_id, u.first_name, u.username from bill_slots s
+    `select s.*, q.payer_id, u.first_name, u.username as payer_username from bill_slots s
        left join quotes q on q.slot_id = s.id and q.status = 'confirmed'
        left join users u on u.telegram_id = q.payer_id
       where s.bill_ref = $1 order by s.position`, [ref]);
   return rows.map((r) => ({
     id: r.id, billRef: r.bill_ref, position: r.position, label: r.label, amount: Number(r.amount),
-    userId: r.user_id === null ? null : Number(r.user_id), status: r.status, claimedAt: r.claimed_at,
-    payerId: r.payer_id === null ? null : Number(r.payer_id), payerName: r.first_name || r.username || (r.payer_id ? "Someone" : null),
+    userId: r.user_id === null ? null : Number(r.user_id), username: r.username, status: r.status, claimedAt: r.claimed_at,
+    payerId: r.payer_id === null ? null : Number(r.payer_id), payerName: r.first_name || r.payer_username || (r.payer_id ? "Someone" : null),
   }));
 }
 
@@ -184,10 +210,17 @@ export async function getMembers(ref: string): Promise<Member[]> {
 /** A pending claim older than this is treated as abandoned: the transaction's blockhash is long dead. */
 const CLAIM_TIMEOUT_MS = 3 * 60_000;
 
-/** Can this person pay this slot right now? */
-export function claimable(s: Slot, userId: number): boolean {
+/** Can this person pay this slot right now? A share reserved for someone else is never theirs to pay. */
+export function claimable(s: Slot, userId: number, username?: string | null): boolean {
   const free = s.status === "open" || (s.status === "pending" && !!s.claimedAt && Date.now() - s.claimedAt.getTime() > CLAIM_TIMEOUT_MS);
-  return free && (s.userId === null || s.userId === userId);
+  const reserved = s.userId !== null || s.username !== null;
+  const theirs = s.userId === userId || (!!s.username && !!username && s.username === handle(username));
+  return free && (!reserved || theirs);
+}
+
+export async function usernameOf(userId: number): Promise<string | null> {
+  const { rows } = await db().query<{ username: string | null }>("select username from users where telegram_id = $1", [userId]);
+  return rows[0]?.username ?? null;
 }
 
 /** Work out which slot a payer is paying. Equal and join splits pick it for them; custom splits need them to choose. */
@@ -199,7 +232,8 @@ export async function pickSlot(ref: string, payerId: number, slotId?: number): P
   const slots = await getSlots(ref);
   if (slots.some((s) => s.payerId === payerId)) throw new HttpError(409, "You've already paid your share of this bill.");
 
-  const options = slots.filter((s) => claimable(s, payerId));
+  const username = await usernameOf(payerId);
+  const options = slots.filter((s) => claimable(s, payerId, username));
   let slot: Slot | undefined;
   if (slotId !== undefined) {
     slot = options.find((s) => s.id === slotId);
@@ -207,19 +241,20 @@ export async function pickSlot(ref: string, payerId: number, slotId?: number): P
   } else if (bill.mode === "custom" && options.length !== 1) {
     throw new HttpError(400, "Choose which share is yours.");
   } else {
-    slot = options.find((s) => s.userId === payerId) ?? options[0];
-    if (!slot) throw new HttpError(409, bill.mode === "join" ? "You didn't join this split." : "Every share has been taken.");
+    slot = options.find((s) => s.userId === payerId || (!!s.username && s.username === (username ? handle(username) : ""))) ?? options[0];
+    if (!slot) throw new HttpError(409, bill.mode === "join" ? "You didn't join this split." : slots.some((x) => x.userId !== null || x.username !== null) ? "This bill is for specific people, and you're not one of them." : "Every share has been taken.");
   }
   return { bill, slot };
 }
 
 /** Atomically take a slot for a payment about to be broadcast. False if someone else got there first. */
 export async function claimSlot(slotId: number, payerId: number): Promise<boolean> {
+  const username = (await usernameOf(payerId))?.toLowerCase() ?? null;
   const r = await db().query(
     `update bill_slots set status = 'pending', claimed_at = now()
-      where id = $1 and (user_id is null or user_id = $2)
+      where id = $1 and ((user_id is null and username is null) or user_id = $2 or username = $4)
         and (status = 'open' or (status = 'pending' and claimed_at < now() - ($3 || ' milliseconds')::interval))`,
-    [slotId, payerId, String(CLAIM_TIMEOUT_MS)]);
+    [slotId, payerId, String(CLAIM_TIMEOUT_MS), username]);
   return (r.rowCount ?? 0) > 0;
 }
 
