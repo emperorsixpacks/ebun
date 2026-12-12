@@ -1,5 +1,5 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
-import { billCard, cardKeyboard, claimable, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
+import { billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent } from "./agent.js";
 
 export interface BotConfig { token: string; groqKey: string; groqModel: string; webappUrl?: string }
@@ -18,9 +18,10 @@ export function createBot(cfg: BotConfig) {
 
   /** Post a bill's card with its buttons, and remember the message so it can be updated as people join and pay. */
   async function postBill(ctx: Context, bill: Bill) {
-    const card = billCard(bill, await getSlots(bill.ref), await getMembers(bill.ref));
+    const slots = await getSlots(bill.ref);
+    const card = billCard(bill, slots, await getMembers(bill.ref));
     const sent = await ctx.reply(inGroup(ctx) ? card : `${card}\n\nShare this link, or forward this message:\n${link(ctx, bill.ref)}`, {
-      reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!) },
+      reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!, slots) },
     });
     await setBillMessage(bill.ref, sent.chat.id, sent.message_id);
   }
@@ -44,7 +45,7 @@ export function createBot(cfg: BotConfig) {
         else if (!seen.has(`id${e.user.id}`)) { seen.add(`id${e.user.id}`); targets.push({ userId: e.user.id, name: e.user.first_name, username: e.user.username }); }
       }
     }
-    return { targets, selfTagged };
+    return { targets, selfTagged: selfTagged && targets.length > 0 };
   }
 
   async function createFromText(ctx: Context, text: string) {
@@ -78,6 +79,20 @@ export function createBot(cfg: BotConfig) {
     return ctx.reply(`${mine}${card}`, {
       reply_markup: new InlineKeyboard().webApp(slots.length > 1 ? "Pay my share" : "Pay", `${cfg.webappUrl}/?bill=${bill.ref}`),
     });
+  });
+
+  // The Pay button on a bill reserved for specific people: only they are sent on to pay.
+  bot.callbackQuery(/^pay:(.+)$/, async (ctx) => {
+    const ref = ctx.match[1]!;
+    const bill = await getBill(ref);
+    if (!bill || bill.status !== "open") return ctx.answerCallbackQuery({ text: "This bill is no longer open.", show_alert: true });
+    const slots = await getSlots(ref);
+    if (slots.some((s) => s.payerId === ctx.from.id)) return ctx.answerCallbackQuery({ text: "You've already paid your share.", show_alert: true });
+    if (!slots.some((s) => claimable(s, ctx.from.id, ctx.from.username))) {
+      const names = slots.filter((s) => s.status === "open" && s.label).map((s) => s.label).join(", ");
+      return ctx.answerCallbackQuery({ text: `This bill is for ${names || "specific people"}. You're not one of them.`.slice(0, 200), show_alert: true });
+    }
+    return ctx.answerCallbackQuery({ url: `https://t.me/${ctx.me.username}?start=${ref}` });
   });
 
   bot.callbackQuery(/^join:(.+)$/, async (ctx) => {
@@ -133,8 +148,9 @@ export function createBot(cfg: BotConfig) {
     try {
       const { targets, ...rest } = parsed;
       const bill = await createBill({ creatorId: ctx.from.id, ...rest, targets: targets?.map((u) => ({ username: u, name: `@${u}` })), creatorIn: false, inlineMessageId: messageId });
-      const card = billCard(bill, await getSlots(bill.ref), await getMembers(bill.ref));
-      await ctx.api.editMessageTextInline(messageId, card, { reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!) } });
+      const slots = await getSlots(bill.ref);
+      const card = billCard(bill, slots, await getMembers(bill.ref));
+      await ctx.api.editMessageTextInline(messageId, card, { reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!, slots) } });
     } catch (e) {
       await ctx.api.editMessageTextInline(messageId, `I couldn't create that bill: ${(e as Error).message}`).catch(() => undefined);
     }
