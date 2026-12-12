@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { billCard, cardKeyboard } from "./card.js";
+import { billCard, cardKeyboard, reserved } from "./card.js";
 import { claimable, shareOf, type Bill, type Slot } from "./bills.js";
 
 const bill = (o: Partial<Bill> = {}): Bill => ({
@@ -69,4 +69,17 @@ test("a bill with named people lists them instead of drawing a bar", () => {
   const text = billCard(bill({ amount: 40000 }), slots);
   assert.match(text, /✅ @ada: 20,000/);
   assert.match(text, /⬜ @tunde: 20,000/);
+});
+
+test("a bill reserved for one tagged person names them on the card", () => {
+  const text = billCard(bill({ amount: 15000, note: "lunch" }), [slot(1, { label: "@adaeze", amount: 15000, username: "adaeze" })]);
+  assert.match(text, /For @adaeze/);
+  assert.match(text, /Waiting for payment/);
+});
+
+test("the Pay button checks the person pressing it when shares are reserved, and is a plain link otherwise", () => {
+  const reservedSlots = [slot(1, { username: "adaeze" }), slot(2)];
+  assert.deepEqual(cardKeyboard(bill(), "bot", reservedSlots)[0], [{ text: "Pay my share", callback_data: "pay:r" }]);
+  assert.match((cardKeyboard(bill(), "bot", [slot(1), slot(2)])[0]![0] as { url: string }).url, /^https:\/\/t\.me\/bot\?start=r$/);
+  assert.equal(reserved([slot(1, { username: "adaeze", status: "paid" })]), false, "a paid share no longer needs the check");
 });

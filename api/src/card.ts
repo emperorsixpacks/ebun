@@ -15,7 +15,11 @@ export function billCard(bill: Bill, slots: Slot[], members: Member[] = []): str
   }
 
   const finished = bill.status === "paid" ? "\n✅ All paid, thank you." : bill.status === "cancelled" ? "\nCancelled" : "";
-  if (slots.length <= 1) return `${title}\n${total}${finished || "\nWaiting for payment"}`;
+  if (slots.length <= 1) {
+    // A bill reserved for one tagged person says who it is for.
+    const who = slots[0]?.label && slots[0].status !== "covered" ? `\nFor ${slots[0].label}` : "";
+    return `${title}\n${total}${who}${finished || "\nWaiting for payment"}`;
+  }
 
   const paid = slots.filter(done).length;
   const named = slots.some((s) => s.label && s.status !== "covered");
@@ -29,12 +33,19 @@ export function billCard(bill: Bill, slots: Slot[], members: Member[] = []): str
   return `${title}\n${total}: ${paid} of ${slots.length} paid\n${lines.join("\n")}${finished}`;
 }
 
-/** Buttons under a card. Group chats can't open Mini Apps from a button, so paying is a link into the bot. */
-export function cardKeyboard(bill: Bill, botUsername: string) {
+/** Is any open share reserved for a particular person? Then the Pay button checks who is pressing it. */
+export const reserved = (slots: Slot[]) => slots.some((s) => s.status === "open" && (s.userId !== null || s.username !== null));
+
+/**
+ * Buttons under a card. Group chats can't open Mini Apps from a button, so paying is a link into the bot.
+ * On a bill reserved for specific people the button is a check instead: Telegram can't hide a button from some
+ * people in a chat, so we answer the wrong person with who the bill is for.
+ */
+export function cardKeyboard(bill: Bill, botUsername: string, slots: Slot[] = []) {
   if (bill.status === "collecting") {
     return [[{ text: "Join", callback_data: `join:${bill.ref}` }, { text: "Lock & split", callback_data: `lock:${bill.ref}` }]];
   }
-  if (bill.status === "open") return [[{ text: "Pay my share", url: `https://t.me/${botUsername}?start=${bill.ref}` }]];
+  if (bill.status === "open") return [[reserved(slots) ? { text: "Pay my share", callback_data: `pay:${bill.ref}` } : { text: "Pay my share", url: `https://t.me/${botUsername}?start=${bill.ref}` }]];
   return [];
 }
 
@@ -63,7 +74,7 @@ export async function refreshCard(ref: string): Promise<void> {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({
         ...where, text: billCard(bill, slots, members),
-        reply_markup: { inline_keyboard: user ? cardKeyboard(bill, user) : [] },
+        reply_markup: { inline_keyboard: user ? cardKeyboard(bill, user, slots) : [] },
       }),
       signal: AbortSignal.timeout(8_000),
     });
