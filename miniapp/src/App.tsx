@@ -35,6 +35,7 @@ function TelegramOnly() {
     <main className="screen">
       <h1>Open this in Telegram</h1>
       <p className="soft">Ebun payments work only inside Telegram. Open the payment link from the Ebun bot and tap Pay.</p>
+      <p className="small soft">Telegram script: {window.Telegram?.WebApp ? "loaded" : "not loaded"} · launch data: {window.Telegram?.WebApp?.initData ? "present" : "missing"} · platform: {window.Telegram?.WebApp?.platform ?? "unknown"}</p>
     </main>
   );
 }
@@ -75,7 +76,7 @@ function BillScreen() {
           ))}
         </fieldset>
       )}
-      {bill.status === "open" && !done && !slot && options.length === 0 && <p className="soft">{bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : "Every share has been taken."}</p>}
+      {bill.status === "open" && !done && !slot && options.length === 0 && <p className="soft">{bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : bill.slots.some((x) => x.status === "open" && !x.claimable) ? "This bill is for specific people, and you're not one of them." : "Every share has been taken."}</p>}
       {bill.status === "open" && !done && slot && (walletConfigured
         ? <PayPanel key={slot.id} bill={bill} slotId={slot.id} onPaid={() => setPaid(true)} />
         : <p className="small soft">Wallet connection isn't set up yet.</p>)}

@@ -99,10 +99,10 @@ export function Composer() {
 
       {mode === "custom" && (
         <div className="field">
-          <label>Who owes what</label>
+          <label>Who owes what (use @username to reserve a share for that person)</label>
           {rows.map((r, i) => (
             <div className="rowline" key={i}>
-              <input placeholder="Name" aria-label={`Name ${i + 1}`} value={r.name} maxLength={40} onChange={(e) => setRow(i, { name: e.target.value })} />
+              <input placeholder="Name or @username" aria-label={`Name ${i + 1}`} value={r.name} maxLength={40} onChange={(e) => setRow(i, { name: e.target.value })} />
               <input placeholder="0" aria-label={`Amount ${i + 1}`} inputMode="decimal" value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value })} />
               <label className="check check--tight"><input type="checkbox" checked={r.mine} onChange={(e) => setRow(i, { mine: e.target.checked })} />Me</label>
               {rows.length > 2 && <button className="linklike" aria-label={`Remove ${i + 1}`} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>✕</button>}
