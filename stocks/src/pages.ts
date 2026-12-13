@@ -94,12 +94,15 @@ export function groupEmail(o: { title: string; blurb: string; stocks: Stock[]; l
   };
 }
 
+/** A string as a JavaScript literal that is safe inside a <script> block: `<` can't close the tag. */
+const jsStr = (v: string) => JSON.stringify(v).replace(/</g, "\\u003c");
+
 /** Copy and share buttons. The email buttons copy a ready block that pastes into Gmail, Apple Mail or Outlook as a picture. */
 const shareBar = (url: string, text: string, email: { still: string; animated?: string; plain: string }, previewHref?: string) => {
   const u = encodeURIComponent(url), t = encodeURIComponent(text);
   const mail = (label: string, html: string) => `<button onclick="cpHtml(${esc(JSON.stringify(html))},${esc(JSON.stringify(email.plain))},this)">${label}</button>`;
   return `<div class="card"><b>Share this</b><p class="small soft">Paste the link anywhere and it unfolds into the card above. The email buttons copy a ready block: paste it straight into your email.</p>
-<p class="share"><button onclick="cp(${esc(JSON.stringify(url))},this)">Copy link</button>
+<p class="share"><button id="ns" style="display:none" onclick="nativeShare(this)">Share…</button><button onclick="cp(${esc(JSON.stringify(url))},this)">Copy link</button>
 <a class="btn" href="https://t.me/share/url?url=${u}&text=${t}" target="_blank" rel="noopener">Telegram</a>
 <a class="btn" href="https://wa.me/?text=${t}%20${u}" target="_blank" rel="noopener">WhatsApp</a>
 <a class="btn" href="https://twitter.com/intent/tweet?url=${u}&text=${t}" target="_blank" rel="noopener">X</a>
@@ -107,6 +110,8 @@ ${mail(email.animated ? "Copy for email (still)" : "Copy for email", email.still
 ${email.animated ? '<p class="small soft">Animated plays in Gmail and Apple Mail. Outlook on a computer shows only the first frame, so use the still one there.</p>' : ""}${previewHref ? `<p class="small"><a href="${esc(previewHref)}">Preview the email and copy it by hand</a>, if a button doesn\'t paste properly.</p>` : ""}</div>
 <script>
 function flash(b){const o=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=o,1400)}
+if(navigator.share)document.getElementById('ns').style.display='';
+function nativeShare(){navigator.share({title:document.title,text:${jsStr(text)},url:${jsStr(url)}}).catch(()=>{})}
 function cp(v,b){(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(()=>flash(b),()=>{const a=document.createElement('textarea');a.value=v;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();flash(b)})}
 function cpHtml(html,plain,b){
   if(window.ClipboardItem&&navigator.clipboard&&navigator.clipboard.write){
@@ -160,7 +165,7 @@ export function stockPage(s: Stock, range: Range, origin: string): string {
 ${shareBar(page, `${s.name} (${s.symbol.toUpperCase()}): ${s.takeaway}`, { still: emailPng, animated: emailGif, plain }, `/email/${k}?range=${range}`)}
 <h2>The share card</h2>
 <img class="card-img" src="${png}" alt="${esc(s.name)} share card" width="1200" height="630">
-<p class="small soft">Animated version for email and chats: <a href="${gif}">${gif}</a></p>
+<p class="small soft">Animated version for email and chats: <a href="${gif}">${gif}</a> · <a href="${png}&theme=dark">dark card</a></p>
 <h2>Put it on your site or in an email</h2>
 <p class="soft small"><b>Email block</b> (for a newsletter tool that takes HTML, such as Mailchimp or Substack; the animated version):</p><pre>${esc(emailGif)}</pre>
 <p class="soft small"><b>Plain image</b> (lightest, works everywhere):</p><pre>${esc(emailSvg)}</pre>

@@ -62,3 +62,17 @@ test("the preview page offers copy, select, and HTML code for each version", () 
 test("a stock page links to the email preview for hand-copying", () => {
   assert.match(stockPage(s, "7d", "https://s.io"), /href="\/email\/tslax\?range=7d"/);
 });
+
+test("the page offers the phone's own share sheet and a dark card", () => {
+  const html = stockPage(s, "7d", "https://s.io");
+  assert.match(html, /navigator\.share/);
+  assert.match(html, /url:"https:\/\/s\.io\/s\/tslax\?range=7d"/);
+  assert.match(html, /share\/tslax\.png\?range=7d&amp;theme=dark|share\/tslax\.png\?range=7d&theme=dark/);
+});
+
+test("a hostile stock name cannot break out of the page's script", () => {
+  const html = stockPage({ ...s, name: "</script><img src=x onerror=alert(1)>" }, "7d", "https://s.io");
+  const script = html.slice(html.indexOf("function nativeShare"), html.indexOf("function cp("));
+  assert.ok(!script.includes("</script>") && !script.includes("<img"), script);
+  assert.match(script, /\\u003c\/script>/);
+});
