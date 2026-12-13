@@ -19,5 +19,11 @@
     "@coingecko/coingecko-typescript": "^9.1.0",
     "@hono/node-server": "^2.1.11",
     "hono": "^5.0.1"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   }
 }
