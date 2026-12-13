@@ -58,12 +58,20 @@ Responses are cached, and if CoinGecko fails the last good copy is served. If a 
 - **Tokenized stocks:** the Stocks product reads xStocks (SPL tokens) and their onchain pools on Solana.
 
 ## Ebun Stocks
-A dashboard of tokenized stocks on Solana with price, 24h and 7d change, volume and pool liquidity. Each stock has a one-line takeaway written by rules from the fetched numbers only (no invented figures).
+Live at **https://ebun-stocks.onrender.com**. A dashboard of tokenized stocks on Solana with price, 24h and 7d change, volume and pool liquidity. Each stock has a one-line takeaway written by rules from the fetched numbers only (no invented figures).
 
-- **Email image:** `/embed/nvdax.svg?range=7d` is a server-rendered SVG chart, always fresh with a short cache. Email clients block JavaScript, so email uses this image, linking to the interactive page.
-- **Web embed:** `/embed/nvdax?range=30d` is an interactive chart for an iframe. Each stock page shows both copy-paste snippets.
-- **In the bot:** `/stocks`, `/stock nvda`, `/watch nvda`, `/watchlist`, `/recap`. A recap of the week's biggest movers is sent automatically every Monday to everyone who started the bot (`/recap off` stops it).
-- JSON: `/api/stocks` and `/api/stocks/:symbol/chart`.
+**Share it anywhere.** Every stock, and any list of stocks, has a link that unfolds into a card when pasted into Telegram, WhatsApp, X, Slack or iMessage:
+- **Stock page:** `/s/tslax` has an interactive chart you can hover, share buttons (Copy link, Telegram, WhatsApp, X) and a "Copy for email" button.
+- **Card image:** `/share/tslax.png?range=30d` is a 1200x630 card with price, change, chart, takeaway, volume, liquidity, holder count and the pool where most liquidity sits.
+- **Animated GIF:** `/share/tslax.gif?range=30d` is the chart drawing itself. It plays in email and chats, and links back to the page.
+- **Email image:** `/embed/tslax.svg?range=7d` is a server-rendered SVG, always fresh with a short cache. Email clients block JavaScript, so email uses an image that links to the interactive page.
+- **Web embed:** `/embed/tslax?range=30d` is an interactive chart for an iframe. Each stock page shows the copy-paste snippets.
+- **Groups of stocks:** `/m` is the week's biggest moves, and `/l?s=nvda,tslax,spyx` is a list anyone can pick. Each has its own card.
+- **JSON:** `/api/stocks` and `/api/stocks/:symbol/chart`.
+
+**In the bot:** `/stocks`, `/stock nvda`, `/watch nvda`, `/watchlist`, `/share` and `/recap`. Replies carry a link that unfolds into the card. A recap of the week's biggest movers is sent automatically every Monday to everyone who started the bot (`/recap off` stops it).
+
+Where the stocks data comes from beyond the table above: holder counts use `tokens/{address}/holders_chart`, and the top pool uses `tokens/{address}/pools`.
 
 Not built yet: buying stocks from the bot, the wallet holdings view, and a recap video.
 
@@ -73,7 +81,7 @@ Not built yet: buying stocks from the bot, the wallet holdings view, and a recap
 | `api/` | Hono server and shared library: Postgres, Telegram auth, bills, quotes, payments |
 | `bot/` | grammY bot with a Groq tool-calling agent, plus the stock commands and recap sender |
 | `miniapp/` | Telegram Mini App (Vite, React): bill, token picker, quote, WalletConnect signing, receipt |
-| `stocks/` | Tokenized stocks dashboard, embeds and recap text (used by the bot too) |
+| `stocks/` | Tokenized stocks dashboard, share cards (PNG, GIF, SVG), embeds and recap text (used by the bot too) |
 
 ## Setup
 Needs Node 22+, a Postgres database (Neon works), and keys for CoinGecko, Groq, Jupiter, Telegram (BotFather) and a Reown project.
@@ -90,6 +98,7 @@ Needs Node 22+, a Postgres database (Neon works), and keys for CoinGecko, Groq, 
    - `npm run dev:bot`
    - `npm run dev:app`
    - `npm run dev:stocks` (the stocks dashboard, on port 8790)
+   - To make the bot's stock replies link to it, set `STOCKS_URL` on the bot, and `PUBLIC_URL` on the stocks service, to its public https address. Share previews need a public address.
 5. Telegram only opens Mini Apps over HTTPS, so expose the Mini App with a tunnel (or deploy it) and set `WEBAPP_URL` to that address. Add the same domain to your Reown project's allowed domains.
 6. In @BotFather, enable inline mode (`/setinline`) and inline feedback (`/setinlinefeedback`), and set Group Privacy so the bot can read @mentions in groups.
 
@@ -103,5 +112,6 @@ Needs Node 22+, a Postgres database (Neon works), and keys for CoinGecko, Groq, 
 ## Status and limits
 - Not yet verified with a real mainnet payment, or inside Telegram on a phone. Treat the payment path as untested on mainnet until you have tried it with a small amount.
 - The public Solana RPC is rate limited. Set `SOLANA_RPC_URL` to a private one for real use.
-- The stocks dashboard runs locally. It is not deployed yet.
+- The stocks dashboard is a separate Render service (`ebun-stocks`), created in the Render dashboard rather than in `render.yaml`, because its CoinGecko key is a secret. Its build command is `npm install --include=dev -w stocks && npm run build -w stocks`, and its start command is `npm run start -w stocks`.
+- Link previews and the email GIF have been checked as image files, not yet inside Telegram, X or a real email client.
 - Tokenized stocks may be restricted in some countries. This is analytics, not financial advice.
