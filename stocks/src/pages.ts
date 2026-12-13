@@ -1,0 +1,94 @@
+import { esc, NA, pct, price, usd } from "./format.js";
+import { RANGES, type Range } from "./chart.js";
+import type { Stock } from "./data.js";
+
+const CSS = `
+:root{--paper:#EEF1EA;--ink:#0F2A22;--soft:#4a6359;--mint:#1F7A50;--signal:#C8372D;--gold:#F0B429;--ground:#e2e7dc}
+*{box-sizing:border-box}body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--mint)}main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:28px;margin:6px 0}h2{font-size:18px;margin:22px 0 8px}.soft{color:var(--soft)}.small{font-size:13px}
+.card{background:var(--paper);border-radius:12px;padding:16px;margin:12px 0;box-shadow:0 1px 0 rgba(15,42,34,.08)}
+table{width:100%;border-collapse:collapse}th,td{padding:10px 6px;font-size:14px;text-align:right;border-bottom:1px solid rgba(15,42,34,.1);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--soft)}
+tr.row{cursor:pointer}tr.row:hover{background:rgba(15,42,34,.04)}.up{color:var(--mint);font-weight:600}.down{color:var(--signal);font-weight:600}
+.name{display:flex;align-items:center;gap:10px}.name img{width:26px;height:26px;border-radius:50%}.take{white-space:normal;text-align:left;color:var(--soft);min-width:190px;font-size:12.5px;line-height:1.35}
+input{width:100%;padding:11px 12px;border-radius:8px;border:1px solid rgba(15,42,34,.2);background:#fff;font:inherit;margin:8px 0 4px}
+pre{background:#0F2A22;color:#EEF1EA;padding:12px;border-radius:8px;overflow:auto;font-size:12.5px;white-space:pre-wrap;word-break:break-all}
+button,.btn{background:var(--gold);color:var(--ink);border:0;border-radius:8px;padding:8px 14px;font:600 14px system-ui;cursor:pointer;text-decoration:none;display:inline-block}
+.tabs a{margin-right:8px}.tabs a.on{font-weight:800;text-decoration:none;color:var(--ink)}img.chart{max-width:100%;height:auto;border-radius:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stats b{display:block;font-size:19px}
+footer{margin-top:30px}`;
+
+const shell = (title: string, body: string) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body><main>${body}
+<footer class="small soft">Prices, volume, liquidity and holder data provided by <a href="https://www.coingecko.com?utm_source=ebun-stocks&utm_medium=referral" rel="noopener">CoinGecko</a>. Not financial advice.</footer></main></body></html>`;
+
+const cls = (v: number | null) => (v === null ? "" : v < 0 ? "down" : "up");
+
+export function dashboard(stocks: Stock[]): string {
+  const rows = stocks
+    .map(
+      (s) => `<tr class="row" data-k="${esc(`${s.symbol} ${s.name}`.toLowerCase())}" onclick="location='/s/${encodeURIComponent(s.symbol)}'">
+<td><span class="name">${s.image ? `<img src="${esc(s.image)}" alt="" loading="lazy">` : ""}<span><b>${esc(s.name)}</b><br><span class="soft small">${esc(s.symbol.toUpperCase())}</span></span></span></td>
+<td>${price(s.price)}</td><td class="${cls(s.change24h)}">${pct(s.change24h)}</td><td class="${cls(s.change7d)}">${pct(s.change7d)}</td>
+<td>${usd(s.volume24h)}</td><td>${usd(s.liquidity)}</td><td class="take">${esc(s.takeaway)}</td></tr>`,
+    )
+    .join("");
+  return shell(
+    "Ebun Stocks: tokenized stocks on Solana",
+    `<h1>Tokenized stocks on Solana</h1>
+<p class="soft">${stocks.length} stocks that trade onchain on Solana, with price, moves, volume and pool liquidity from CoinGecko. Each line is written from the numbers shown, nothing else. "${NA}" means CoinGecko has no value right now.</p>
+<input id="q" placeholder="Search by name or ticker" autocomplete="off">
+<div class="card" style="overflow-x:auto"><table><thead><tr><th>Stock</th><th>Price</th><th>24h</th><th>7d</th><th>24h volume</th><th>Pool liquidity</th><th style="text-align:left">Takeaway</th></tr></thead><tbody id="t">${rows}</tbody></table></div>
+<script>document.getElementById('q').oninput=e=>{const v=e.target.value.toLowerCase().trim();for(const r of document.querySelectorAll('#t tr'))r.style.display=r.dataset.k.includes(v)?'':'none'}</script>`,
+  );
+}
+
+export function stockPage(s: Stock, range: Range, origin: string): string {
+  const k = encodeURIComponent(s.symbol);
+  const img = `${origin}/embed/${k}.svg?range=${range}`;
+  const page = `${origin}/embed/${k}?range=${range}`;
+  const imgSnippet = `<a href="${page}"><img src="${img}" alt="${esc(s.name)} price, ${range}" width="640"></a>`;
+  const iframeSnippet = `<iframe src="${page}" width="640" height="420" style="border:0" loading="lazy" title="${esc(s.name)} chart"></iframe>`;
+  const tabs = RANGES.map((r) => `<a href="/s/${k}?range=${r}" class="${r === range ? "on" : ""}">${r}</a>`).join("");
+  const stat = (label: string, v: string, c = "") => `<div><span class="soft small">${label}</span><b class="${c}">${esc(v)}</b></div>`;
+  return shell(
+    `${s.name} · Ebun Stocks`,
+    `<p><a href="/">← All stocks</a></p><h1>${esc(s.name)} <span class="soft">${esc(s.symbol.toUpperCase())}</span></h1>
+<p>${esc(s.takeaway)}</p>
+<div class="card stats">${stat("Price", price(s.price))}${stat("24h", pct(s.change24h), cls(s.change24h))}${stat("7d", pct(s.change7d), cls(s.change7d))}${stat("24h volume", usd(s.volume24h))}${stat("Pool liquidity", usd(s.liquidity))}</div>
+<div class="tabs">${tabs}</div>
+<p><img class="chart" src="/embed/${k}.svg?range=${range}" alt="${esc(s.name)} price chart" width="640"></p>
+<h2>Put this chart on your site</h2>
+<p class="soft small"><b>Email:</b> email apps block scripts, so use the image. It is generated fresh and links to the interactive chart.</p><pre id="a">${esc(imgSnippet)}</pre>
+<p class="soft small"><b>Web page:</b> an interactive chart you can hover.</p><pre id="b">${esc(iframeSnippet)}</pre>
+<p class="small soft">Token address: <code>${esc(s.address)}</code></p>`,
+  );
+}
+
+/** The interactive chart for web pages, framed by other sites. Draws from /api/.../chart; hover shows the price at that time. */
+export function embedPage(s: Stock, range: Range): string {
+  const k = encodeURIComponent(s.symbol);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.name)} chart</title><style>
+body{margin:0;background:#EEF1EA;color:#0F2A22;font:14px system-ui,sans-serif}.w{padding:12px 14px}h1{font-size:17px;margin:0}.p{font-size:26px;font-weight:800}
+.u{color:#1F7A50;font-weight:700}.d{color:#C8372D;font-weight:700}.t a{margin-right:8px;color:#4a6359;text-decoration:none}.t a.on{color:#0F2A22;font-weight:800}
+svg{width:100%;height:auto;display:block;touch-action:none}.f{font-size:11px;color:#4a6359}</style></head><body><div class="w">
+<h1>${esc(s.name)} <span class="f">${esc(s.symbol.toUpperCase())}</span></h1><div><span class="p" id="p">${price(s.price)}</span> <span id="c"></span> <span class="f" id="when"></span></div>
+<div class="t">${RANGES.map((r) => `<a href="?range=${r}" data-r="${r}" class="${r === range ? "on" : ""}">${r}</a>`).join("")}</div>
+<svg id="g" viewBox="0 0 640 260"><text x="320" y="130" text-anchor="middle" fill="#4a6359">Loading…</text></svg>
+<div class="f">Data from <a href="https://www.coingecko.com?utm_source=ebun-stocks&utm_medium=referral" target="_blank" rel="noopener">CoinGecko</a> · <a href="/s/${k}" target="_blank">Open dashboard</a></div></div>
+<script>
+const W=640,H=260,P={l:12,r:12,t:12,b:12};let pts=[];
+const fmt=v=>'$'+v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:v>=1?2:6});
+function draw(){const g=document.getElementById('g');if(pts.length<2){g.innerHTML='<text x="320" y="130" text-anchor="middle" fill="#4a6359">Chart not available</text>';return}
+const lo=Math.min(...pts.map(p=>p.c)),hi=Math.max(...pts.map(p=>p.c)),sp=hi-lo||hi||1,t0=pts[0].t,t1=pts.at(-1).t;
+const xy=pts.map(p=>[P.l+(p.t-t0)/(t1-t0||1)*(W-P.l-P.r),P.t+(1-(p.c-lo)/sp)*(H-P.t-P.b)]);
+const chg=(pts.at(-1).c-pts[0].c)/pts[0].c*100,col=chg<0?'#C8372D':'#1F7A50',d=xy.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join(' ');
+g.innerHTML='<path d="'+d+' L'+xy.at(-1)[0]+' '+(H-P.b)+' L'+xy[0][0]+' '+(H-P.b)+'Z" fill="'+col+'" fill-opacity=".12"/><path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="2.5" stroke-linejoin="round"/><line id="x" y1="0" y2="'+H+'" stroke="#0F2A22" stroke-opacity=".3" visibility="hidden"/><circle id="o" r="5" fill="'+col+'" visibility="hidden"/>';
+show(pts.length-1);g.onpointermove=e=>{const r=g.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W;let b=0;xy.forEach((q,i)=>{if(Math.abs(q[0]-x)<Math.abs(xy[b][0]-x))b=i});show(b,true)};g.onpointerleave=()=>show(pts.length-1);
+function show(i,hover){const q=xy[i],x=document.getElementById('x'),o=document.getElementById('o');x.setAttribute('x1',q[0]);x.setAttribute('x2',q[0]);o.setAttribute('cx',q[0]);o.setAttribute('cy',q[1]);x.setAttribute('visibility',hover?'visible':'hidden');o.setAttribute('visibility',hover?'visible':'hidden');
+document.getElementById('p').textContent=fmt(pts[i].c);const c=(pts[i].c-pts[0].c)/pts[0].c*100;const e=document.getElementById('c');e.textContent=(c>0?'+':'')+c.toFixed(2)+'%';e.className=c<0?'d':'u';document.getElementById('when').textContent=new Date(pts[i].t*1000).toLocaleString()}}
+async function load(r){const res=await fetch('/api/stocks/${k}/chart?range='+r);pts=res.ok?(await res.json()).points:[];draw();for(const a of document.querySelectorAll('.t a'))a.className=a.dataset.r===r?'on':''}
+for(const a of document.querySelectorAll('.t a'))a.onclick=e=>{e.preventDefault();load(a.dataset.r)};load('${range}');
+</script></body></html>`;
+}
