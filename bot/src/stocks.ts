@@ -1,0 +1,95 @@
+import type { Bot } from "grammy";
+import { db } from "@ebun/api";
+import { esc, findStock, listStocks, pct, price, recapText, usd, type Stock } from "@ebun/stocks";
+
+/** "nvda" and "nvdax" both mean NVIDIA xStock. */
+async function lookup(raw: string): Promise<Stock | undefined> {
+  const k = raw.trim().toLowerCase().replace(/^\$/, "");
+  return k ? (await findStock(k)) ?? (await findStock(`${k}x`)) : undefined;
+}
+
+const row = (s: Stock) => `<b>${esc(s.symbol.toUpperCase())}</b>  ${price(s.price)}  (${pct(s.change24h)} today, ${pct(s.change7d)} 7d)`;
+const watched = async (userId: number) => (await db().query<{ symbol: string }>("select symbol from watchlist where user_id = $1 order by added_at", [userId])).rows.map((r) => r.symbol);
+const unavailable = "CoinGecko data is unavailable right now. Try again in a minute.";
+
+export function registerStocks(bot: Bot, stocksUrl?: string) {
+  const open = (path = "") => (stocksUrl ? { reply_markup: { inline_keyboard: [[{ text: "Open the dashboard", url: `${stocksUrl}${path}` }]] } } : {});
+
+  bot.command("stocks", async (ctx) => {
+    try {
+      const top = (await listStocks()).slice(0, 8);
+      await ctx.reply(["<b>Most traded tokenized stocks on Solana</b>", "", ...top.map(row), "", "Track one: /watch nvda · Details: /stock nvda", "<i>Data from CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open() });
+    } catch { await ctx.reply(unavailable); }
+  });
+
+  bot.command("stock", async (ctx) => {
+    try {
+      const s = await lookup(ctx.match);
+      if (!s) return void (await ctx.reply("Which stock? e.g. /stock nvda. See /stocks for the list."));
+      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), `24h volume ${usd(s.volume24h)} · pool liquidity ${usd(s.liquidity)}`, "", esc(s.takeaway), "", "<i>Data from CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open(`/s/${s.symbol}`) });
+    } catch { await ctx.reply(unavailable); }
+  });
+
+  bot.command("watch", async (ctx) => {
+    try {
+      const s = await lookup(ctx.match);
+      if (!s) return void (await ctx.reply("Which stock? e.g. /watch nvda. See /stocks for the list."));
+      await db().query("insert into watchlist (user_id, symbol) values ($1, $2) on conflict do nothing", [ctx.from!.id, s.symbol.toLowerCase()]);
+      await ctx.reply(`Watching ${s.symbol.toUpperCase()}. You'll get a recap every Monday. /watchlist to see them all.`);
+    } catch { await ctx.reply(unavailable); }
+  });
+
+  bot.command("unwatch", async (ctx) => {
+    const s = await lookup(ctx.match);
+    const sym = (s?.symbol ?? ctx.match.trim()).toLowerCase();
+    const r = await db().query("delete from watchlist where user_id = $1 and symbol = $2", [ctx.from!.id, sym]);
+    await ctx.reply(r.rowCount ? `Stopped watching ${sym.toUpperCase()}.` : "That one isn't on your list.");
+  });
+
+  bot.command("watchlist", async (ctx) => {
+    try {
+      const mine = await watched(ctx.from!.id);
+      if (!mine.length) return void (await ctx.reply("Your list is empty. Add stocks with /watch nvda, or browse /stocks."));
+      const all = await listStocks();
+      await ctx.reply(["<b>Your watchlist</b>", "", ...mine.map((m) => { const s = all.find((x) => x.symbol.toLowerCase() === m); return s ? row(s) : `${esc(m.toUpperCase())}  not available`; }), "", "<i>Data from CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open() });
+    } catch { await ctx.reply(unavailable); }
+  });
+
+  bot.command("recap", async (ctx) => {
+    const arg = ctx.match.trim().toLowerCase();
+    if (arg === "off" || arg === "on") {
+      await db().query("update users set recap_off = $2 where telegram_id = $1", [ctx.from!.id, arg === "off"]);
+      return void (await ctx.reply(arg === "off" ? "No more weekly recaps. /recap on brings them back." : "Weekly recaps are on. They arrive on Mondays."));
+    }
+    try {
+      await ctx.reply(recapText(await listStocks(), await watched(ctx.from!.id)), { parse_mode: "HTML", ...open() });
+    } catch { await ctx.reply(unavailable); }
+  });
+}
+
+const MONDAY = 1, SEND_HOUR_UTC = 9;
+
+/** Every 30 minutes: on Monday morning (UTC), send the recap to everyone tracking stocks who hasn't had one this week. */
+export function startRecapScheduler(bot: Bot) {
+  async function tick() {
+    const now = new Date();
+    if (now.getUTCDay() !== MONDAY || now.getUTCHours() < SEND_HOUR_UTC) return;
+    try {
+      // Claim the users first, so a restart mid-send can't send twice.
+      const due = await db().query<{ telegram_id: string }>(
+        `update users set recap_sent_at = now()
+         where recap_off = false and (recap_sent_at is null or recap_sent_at < now() - interval '6 days')
+           and exists (select 1 from watchlist w where w.user_id = users.telegram_id)
+         returning telegram_id`,
+      );
+      if (!due.rows.length) return;
+      const all = await listStocks();
+      for (const u of due.rows) {
+        const id = Number(u.telegram_id);
+        try { await bot.api.sendMessage(id, recapText(all, await watched(id)) + "\n\n/recap off to stop these.", { parse_mode: "HTML" }); }
+        catch (e) { console.error("recap not delivered to", id, e instanceof Error ? e.message : e); }
+      }
+    } catch (e) { console.error("recap run failed:", e instanceof Error ? e.message : e); }
+  }
+  setInterval(tick, 30 * 60_000).unref();
+}

@@ -9,11 +9,11 @@
   ],
   "scripts": {
     "dev:api": "npm run dev -w api",
-    "dev:bot": "npm run build -w api && npm run dev -w bot",
+    "dev:bot": "npm run build -w api && npm run build -w stocks && npm run dev -w bot",
     "dev:app": "npm run dev -w miniapp",
     "migrate": "npm run migrate -w api",
     "build": "npm run build -w api && npm run build -w bot && npm run build -w miniapp && npm run build -w stocks && npm run build -w stocks",
-    "typecheck": "npm run build -w api && npm run typecheck -w bot && npm run typecheck -w miniapp && npm run typecheck -w stocks && npm run typecheck -w stocks",
+    "typecheck": "npm run build -w api && npm run build -w stocks && npm run typecheck -w bot && npm run typecheck -w miniapp && npm run typecheck -w stocks",
     "test": "npm test -w api && npm test -w stocks",
     "dev:stocks": "npm run dev -w stocks"
   }

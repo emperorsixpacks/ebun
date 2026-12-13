@@ -12,7 +12,8 @@
   "dependencies": {
     "grammy": "^1.48.0",
     "groq-sdk": "^1.6.0",
-    "@ebun/api": "*"
+    "@ebun/api": "*",
+    "@ebun/stocks": "*"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

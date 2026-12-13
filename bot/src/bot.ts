@@ -1,8 +1,9 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
 import { billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent } from "./agent.js";
+import { registerStocks } from "./stocks.js";
 
-export interface BotConfig { token: string; groqKey: string; groqModel: string; webappUrl?: string }
+export interface BotConfig { token: string; groqKey: string; groqModel: string; webappUrl?: string; stocksUrl?: string }
 
 export function createBot(cfg: BotConfig) {
   const bot = new Bot(cfg.token);
@@ -158,6 +159,8 @@ export function createBot(cfg: BotConfig) {
 
   bot.callbackQuery("noop", (ctx) => ctx.answerCallbackQuery({ text: "One moment, making the payment link." }));
 
+  registerStocks(bot, cfg.stocksUrl);
+
   bot.command("bill", async (ctx) => {
     if (!ctx.match.trim()) return ctx.reply("Tell me the bill, e.g. /bill 60000 NGN dinner split 4");
     return createFromText(ctx, ctx.match);
@@ -175,7 +178,7 @@ export function createBot(cfg: BotConfig) {
     return ctx.reply(`Done. Bills you create from now on pay out USDC to ${address.slice(0, 4)}…${address.slice(-4)}.\nPayments go straight to that wallet and can't be reversed, so check it's one you control. Bills you already made keep their old wallet.`);
   });
 
-  bot.command("help", (ctx) => ctx.reply("Set where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet.\nOrganising for someone else? Add “to <wallet address>” and the money goes straight there instead of to you."));
+  bot.command("help", (ctx) => ctx.reply("Set where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet.\nOrganising for someone else? Add “to <wallet address>” and the money goes straight there instead of to you.\n\nTokenized stocks: /stocks for the most traded, /stock nvda for one, /watch nvda to track it, /watchlist, and /recap for the week (it also arrives every Monday; /recap off to stop)."));
 
   bot.on("message:text", async (ctx) => {
     // In a group only react when someone mentions the bot; in private, every message is a request.
