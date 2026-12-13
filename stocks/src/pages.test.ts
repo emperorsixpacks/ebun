@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emailBlock, groupPage, stockPage } from "./pages.js";
+import { emailBlock, emailPreviewPage, groupEmail, groupPage, stockEmail, stockPage } from "./pages.js";
 import type { Stock } from "./data.js";
 
 const s: Stock = { id: "t", symbol: "tslax", name: "Tesla <xStock>", image: null, address: "A1", price: 349.95, change24h: 0.1, change7d: -13.9, volume24h: 1_240_000, liquidity: 2_010_000, takeaway: "TSLAX is down 13.90% over 7 days." };
@@ -34,4 +34,31 @@ test("the email block is table-based with inline styles, a linked picture, and t
   assert.match(html, /CoinGecko/);
   assert.doesNotMatch(html, /<script|<style|<svg|class=/, "mail apps strip these");
   assert.match(html, /Tesla &lt;x&gt;/);
+});
+
+test("the stock email carries the key numbers as real text, in both still and animated versions", () => {
+  const m = stockEmail(s, "7d", "https://s.io");
+  for (const html of [m.still, m.animated]) {
+    for (const needle of ["$349.95", "-13.90%", "$1.24M", "$2.01M", "Pool liquidity", "Open the interactive chart"]) assert.ok(html.includes(needle), needle);
+  }
+  assert.match(m.still, /share\/tslax\.png\?range=7d/);
+  assert.match(m.animated, /share\/tslax\.gif\?range=7d/);
+  assert.match(m.plain, /https:\/\/s\.io\/s\/tslax\?range=7d$/);
+});
+
+test("the group email is a text table with one row per stock, colouring losses red", () => {
+  const m = groupEmail({ title: "Week", blurb: "b", stocks: [s, { ...s, symbol: "nvdax", change7d: 4.2 }], link: "https://s.io/m", image: "https://s.io/share/market.png" });
+  assert.equal((m.still.match(/<tr><td style="padding:6px 0;border-top/g) ?? []).length, 2);
+  assert.match(m.still, /color:#C8372D">-13\.90%/);
+  assert.match(m.still, /color:#1F7A50">\+4\.20%/);
+  assert.match(m.still, /See them all/);
+});
+
+test("the preview page offers copy, select, and HTML code for each version", () => {
+  const html = emailPreviewPage({ title: "T", back: "/s/x", variants: [{ label: "Still", html: "<table><tr><td>hi</td></tr></table>" }], plain: "p" });
+  for (const needle of ["Copy this", "Select it for me", "Copy the HTML code", "ClipboardItem", 'id="v0"']) assert.ok(html.includes(needle), needle);
+});
+
+test("a stock page links to the email preview for hand-copying", () => {
+  assert.match(stockPage(s, "7d", "https://s.io"), /href="\/email\/tslax\?range=7d"/);
 });

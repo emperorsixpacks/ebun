@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { chartSvg, isRange, type Range } from "./chart.js";
 import { cached, findStock, listStocks, priceSeries, stockDetail, type Stock } from "./data.js";
-import { dashboard, embedPage, groupPage, stockPage } from "./pages.js";
+import { dashboard, emailPreviewPage, embedPage, groupEmail, groupPage, stockEmail, stockPage } from "./pages.js";
 import { listCardSvg, stockCardSvg } from "./share.js";
 import { toGif, toPng } from "./render.js";
 
@@ -80,6 +80,28 @@ app.get("/l", async (c) => {
     if (!stocks.length) return c.text("Name some stocks, e.g. /l?s=nvdax,tslax", 400);
     const s = stocks.map((x) => x.symbol).join(",");
     return c.html(groupPage({ title: "My tokenized stocks", blurb: `${stocks.map((x) => x.symbol.toUpperCase()).join(", ")}: price and the week's move.`, stocks, origin: origin(c.req.url), path: `/l?s=${s}`, imagePath: `/share/list.png?s=${s}` }));
+  } catch (e) { console.error(e); return failed(c); }
+});
+
+/** /email/nvdax, /email/market, /email/list?s=nvdax,tslax: the email version, to copy from. */
+app.get("/email/:name", async (c) => {
+  const name = c.req.param("name"), o = origin(c.req.url);
+  try {
+    if (name === "market" || name === "list") {
+      const list = name === "market";
+      const stocks = list ? await biggestMoves() : await picked(c.req.query("s"));
+      if (!stocks.length) return c.text("Name some stocks, e.g. /email/list?s=nvdax,tslax", 400);
+      const s = stocks.map((x) => x.symbol).join(",");
+      const g = list
+        ? { title: "Biggest moves in tokenized stocks this week", blurb: "The tokenized stocks on Solana that moved the most over 7 days.", path: "/m", img: "/share/market.png" }
+        : { title: "My tokenized stocks", blurb: `${stocks.map((x) => x.symbol.toUpperCase()).join(", ")}: price and the week's move.`, path: `/l?s=${s}`, img: `/share/list.png?s=${s}` };
+      const m = groupEmail({ title: g.title, blurb: g.blurb, stocks, link: `${o}${g.path}`, image: `${o}${g.img}` });
+      return c.html(emailPreviewPage({ title: g.title, back: g.path, variants: [{ label: "Email version", html: m.still }], plain: m.plain }));
+    }
+    const s = await findStock(name);
+    if (!s) return c.text("No such stock.", 404);
+    const m = stockEmail(s, rangeOf(c.req.query("range")), o);
+    return c.html(emailPreviewPage({ title: s.name, back: `/s/${encodeURIComponent(s.symbol)}`, variants: [{ label: "Animated (Gmail, Apple Mail)", html: m.animated }, { label: "Still picture (safest, and Outlook)", html: m.still }], plain: m.plain }));
   } catch (e) { console.error(e); return failed(c); }
 });
 
