@@ -1,30 +1,107 @@
-# ebun
+# Ebun
 
-Pay a bill priced in your local currency with any Solana token you hold. The merchant always receives USDC, straight into their own wallet. Everything runs inside Telegram, and nothing is ever custodial: the bot and server never hold keys or tokens.
+Pay a bill priced in your local currency with **any Solana token you hold**. The person being paid always receives USDC, straight into their own wallet. It all runs inside Telegram, and it is non-custodial: the bot and the server never hold keys or tokens.
 
-Built from Dec 1 for the CoinGecko Long Tail hackathon (Consumer Apps track).
+Built from **Dec 1** for the CoinGecko Long Tail hackathon.
+
+| Product | Track | Folder |
+|---|---|---|
+| **Ebun**: a Telegram bot and Mini App for paying and splitting bills with any token | Consumer Apps | `api/`, `bot/`, `miniapp/` |
+| **Ebun Stocks**: tokenized stocks on Solana, turned into charts and recaps people can share | Analytics, Data & Media | `stocks/` (also wired into the bot) |
+
+## Screenshots
+| Checkout: price ticket, breakdown, receipt | Wallet connection |
+|---|---|
+| ![Checkout](docs/screenshots/checkout.png) | ![Wallet modal](docs/screenshots/wallet-modal.png) |
+
+| Stocks: stock page with chart and embed snippets | Stocks: interactive embed |
+|---|---|
+| ![Stock page](docs/screenshots/stocks-chart.png) | ![Embed](docs/screenshots/stocks-embed.png) |
+
+## How it works (Ebun)
+1. Someone makes a bill in the bot: "bill 15k NGN for lunch", or in any chat with `@with_ebun_bot 15000 NGN lunch split 4`.
+2. A card appears with a **Pay** button. People pay from a link into the bot, which opens the Mini App.
+3. The payer connects a wallet. The app lists the Solana tokens they hold, shows a live quote, and flags risky tokens with a plain-language reason.
+4. They sign **one** transaction that swaps their token to USDC and pays the recipient directly.
+5. The server confirms the payment on chain, the card updates, and the bot posts a receipt.
+
+**Splitting in groups:** equal shares, custom amounts per person, "join first, then split", the creator covering a share, and charging only the people tagged. Nobody is charged until they approve in their own wallet. A bill can also pay out to a different wallet, so a friend organising a split needn't be the recipient.
+
+**Safety rules, enforced on the server (the Mini App is never trusted):**
+- A quote expires after about 60 seconds, with a maximum slippage. Expiry is checked server-side.
+- The signed transaction must be byte-identical to the one we quoted, or it is refused.
+- A token is blocked, with a reason, if its pools are too shallow, if CoinGecko can't verify it, if it looks like a honeypot, or if its CoinGecko safety score is too low. The check fails closed.
+- Every share can be paid once. Payment is confirmed by the recipient's USDC balance change, not by the app's word.
+- Every Mini App request is authenticated with Telegram's signed `initData`. There are no sessions.
+
+## How the CoinGecko API is used
+CoinGecko data is what makes pay-with-any-token possible, and it is shown (with attribution) in the app and bot.
+
+| Where | Endpoint | Used for |
+|---|---|---|
+| Quotes | `exchange_rates` | Converting the bill's currency (NGN, EUR, GBP, CAD, AUD, MYR, PHP) to USD. The rate is shown on the price ticket. |
+| Quotes | onchain `simple/networks/solana/token_price` with total reserve | Live USD price and pool liquidity of the token being paid with |
+| Token picker | onchain `networks/solana/tokens/multi` | Name, symbol, decimals, logo, price and liquidity for every token in the wallet, in one request |
+| Risk flags | onchain `networks/solana/tokens/{address}/info` | GeckoTerminal safety score and honeypot flag, which decide whether a token is blocked |
+| Stocks | `coins/markets` (category `xstocks-ecosystem`) | The list of tokenized stocks with price, 24h and 7d change, volume |
+| Stocks | `coins/list?include_platform=true` | Which of them have a Solana address |
+| Stocks | onchain `tokens/multi` | Pool liquidity and 24h volume, in batches |
+| Stocks | onchain `tokens/{address}/ohlcv/{timeframe}` | The price charts, and the weekly recap |
+
+Responses are cached, and if CoinGecko fails the last good copy is served. If a value is missing the UI says "not available", never a guess. Pages and images carry the text "Data from CoinGecko".
+
+## How Solana is used
+- **Holdings:** token accounts are read straight from the chain for both the Token and Token-2022 programs, so the picker only offers what the wallet actually holds.
+- **One-transaction swap and pay:** the route comes from Jupiter Swap V2 (`/build`, exact-in). The server builds the final transaction so the swap output goes to the recipient's USDC account, adds a memo `ebun:<quote id>`, and **simulates** it before the payer sees it.
+- **Non-custodial signing:** the payer signs in their own wallet over WalletConnect (Reown AppKit). We never see keys.
+- **Confirmation:** the server broadcasts the signed transaction and confirms it by the recipient's USDC balance change. A claimed-slot lock stops one share being paid twice.
+- **Tokenized stocks:** the Stocks product reads xStocks (SPL tokens) and their onchain pools on Solana.
+
+## Ebun Stocks
+A dashboard of tokenized stocks on Solana with price, 24h and 7d change, volume and pool liquidity. Each stock has a one-line takeaway written by rules from the fetched numbers only (no invented figures).
+
+- **Email image:** `/embed/nvdax.svg?range=7d` is a server-rendered SVG chart, always fresh with a short cache. Email clients block JavaScript, so email uses this image, linking to the interactive page.
+- **Web embed:** `/embed/nvdax?range=30d` is an interactive chart for an iframe. Each stock page shows both copy-paste snippets.
+- **In the bot:** `/stocks`, `/stock nvda`, `/watch nvda`, `/watchlist`, `/recap`. A recap of the week's biggest movers is sent automatically every Monday to everyone who started the bot (`/recap off` stops it).
+- JSON: `/api/stocks` and `/api/stocks/:symbol/chart`.
+
+Not built yet: buying stocks from the bot, the wallet holdings view, and a recap video.
 
 ## Layout
 | Package | What it is |
 |---|---|
 | `api/` | Hono server and shared library: Postgres, Telegram auth, bills, quotes, payments |
-| `bot/` | grammY bot with a Groq tool-calling agent that turns "bill 15k NGN for lunch" into a payment link |
-| `miniapp/` | Telegram Mini App (Vite + React): bill, token picker, quote, WalletConnect signing |
+| `bot/` | grammY bot with a Groq tool-calling agent, plus the stock commands and recap sender |
+| `miniapp/` | Telegram Mini App (Vite, React): bill, token picker, quote, WalletConnect signing, receipt |
+| `stocks/` | Tokenized stocks dashboard, embeds and recap text (used by the bot too) |
 
 ## Setup
+Needs Node 22+, a Postgres database (Neon works), and keys for CoinGecko, Groq, Jupiter, Telegram (BotFather) and a Reown project.
+
 1. `npm install`
-2. Configure environment variables. Each package has its own `.env.example`:
-   - `api/.env.example`, `bot/.env.example`, `miniapp/.env.example`
-   - Or use the global `.env.example` at the root, copied to `.env`. A package's own `.env` overrides the root one.
+2. Configure environment variables. Every package has its own `.env.example`:
+   - `api/.env.example`, `bot/.env.example`, `miniapp/.env.example`, `stocks/.env.example`
+   - Or copy the global `.env.example` at the root to `.env`. A package's own `.env` overrides the root one.
    - The Mini App reads only `miniapp/.env` (Vite exposes only `VITE_*` values to the browser).
+   - Never commit real keys. Only the `.env.example` files are in the repo.
 3. Apply the database schema: `npm run migrate`
 4. Run each piece in its own terminal:
    - `npm run dev:api`
    - `npm run dev:bot`
    - `npm run dev:app`
-5. Telegram only opens Mini Apps over HTTPS, so expose the Mini App with a tunnel and set `WEBAPP_URL` to that URL. Add the same domain to your Reown project.
+   - `npm run dev:stocks` (the stocks dashboard, on port 8790)
+5. Telegram only opens Mini Apps over HTTPS, so expose the Mini App with a tunnel (or deploy it) and set `WEBAPP_URL` to that address. Add the same domain to your Reown project's allowed domains.
+6. In @BotFather, enable inline mode (`/setinline`) and inline feedback (`/setinlinefeedback`), and set Group Privacy so the bot can read @mentions in groups.
 
-`npm run check -w api` verifies your CoinGecko, Jupiter and RPC settings without sending anything.
-`npm test` runs the API tests. `npm run typecheck` checks every package.
+`npm run check -w api` verifies your CoinGecko, Jupiter and RPC settings without sending anything. `npm test` runs the API and stocks tests, and `npm run typecheck` checks every package. A step-by-step guide to trying every feature is in [docs/TESTING.md](docs/TESTING.md). The design kit is at `/?kit` in a normal browser (development only).
 
-The design kit is at `/?kit` in a normal browser (development only).
+## Troubleshooting
+- **The wallet modal spins forever and the QR code never loads.** Wallet connection goes through Reown's relay (`relay.walletconnect.org`). Some networks and DNS servers don't resolve it. Switch your DNS to `1.1.1.1` or `8.8.8.8`, use mobile data, or use a VPN.
+- **Wallets that work from inside Telegram:** Trust Wallet, Backpack, OKX, Bitget, Exodus and Jupiter. Phantom and Solflare have no phone link in Reown's registry, so the app hides them.
+- **"Open this in Telegram":** the Mini App only works when opened from the bot.
+
+## Status and limits
+- Not yet verified with a real mainnet payment, or inside Telegram on a phone. Treat the payment path as untested on mainnet until you have tried it with a small amount.
+- The public Solana RPC is rate limited. Set `SOLANA_RPC_URL` to a private one for real use.
+- The stocks dashboard runs locally. It is not deployed yet.
+- Tokenized stocks may be restricted in some countries. This is analytics, not financial advice.
