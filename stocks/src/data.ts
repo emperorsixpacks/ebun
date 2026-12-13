@@ -115,3 +115,36 @@ export const priceSeries = (address: string, range: Range) =>
       .map((row) => ({ t: row[0]!, c: row[4]! }))
       .sort((a, b) => a.t - b.t);
   });
+
+export interface Detail {
+  holders: Maybe;
+  holdersChange7d: Maybe;
+  topPool: { name: string; reserveUsd: Maybe; share: Maybe } | null;
+}
+
+/** Extra CoinGecko onchain detail for one stock: holder count and its 7-day change, and where most of the liquidity sits. */
+export const stockDetail = (address: string) =>
+  cached(`detail:${address}`, 10 * 60_000, async (): Promise<Detail> => {
+    const [h, p] = await Promise.allSettled([
+      sdk().onchain.networks.tokens.holdersChart.get(address, { network: "solana", days: "7" }) as unknown as Promise<{ data: { attributes: { token_holders_list: unknown } } }>,
+      sdk().onchain.networks.tokens.pools.get(address, { network: "solana" }) as unknown as Promise<{ data: { attributes: { name: string; reserve_in_usd?: string } }[] }>,
+    ]);
+    let holders: Maybe = null, holdersChange7d: Maybe = null;
+    if (h.status === "fulfilled") {
+      const list = h.value.data.attributes.token_holders_list;
+      // Each entry is [timestamp, holders]; tolerate a string payload by treating it as missing.
+      if (Array.isArray(list) && list.length >= 2) {
+        const first = num((list[0] as unknown[])[1]), last = num((list[list.length - 1] as unknown[])[1]);
+        holders = last;
+        holdersChange7d = first && last !== null ? ((last - first) / first) * 100 : null;
+      }
+    }
+    let topPool: Detail["topPool"] = null;
+    if (p.status === "fulfilled" && p.value.data.length) {
+      const pools = p.value.data.map((x) => ({ name: x.attributes.name, reserve: num(x.attributes.reserve_in_usd) }));
+      const total = pools.reduce((s, x) => s + (x.reserve ?? 0), 0);
+      const top = pools.reduce((a, b) => ((b.reserve ?? -1) > (a.reserve ?? -1) ? b : a));
+      topPool = { name: top.name, reserveUsd: top.reserve, share: total > 0 && top.reserve !== null ? (top.reserve / total) * 100 : null };
+    }
+    return { holders, holdersChange7d, topPool };
+  });

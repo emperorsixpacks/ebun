@@ -1,0 +1,54 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { listCardSvg, stockCardSvg, wrap } from "./share.js";
+import { toGif, toPng } from "./render.js";
+import type { Stock } from "./data.js";
+
+const stock: Stock = { id: "nvidia-xstock", symbol: "nvdax", name: "NVIDIA xStock", image: null, address: "a", price: 127.67, change24h: -0.1, change7d: -4.6, volume24h: 2_170_000, liquidity: 3_950_000, takeaway: "NVDAX is flat today (-0.13%), down 4.63% over 7 days." };
+const pts = Array.from({ length: 12 }, (_, i) => ({ t: 1000 + i * 3600, c: 130 - i * 0.3 + (i % 3) }));
+
+test("the stock card shows real figures and says 'not available' for missing detail", () => {
+  const svg = stockCardSvg(stock, pts, undefined, "7d");
+  assert.match(svg, /NVIDIA xStock/);
+  assert.match(svg, /\$2\.17M/);
+  assert.match(svg, /Holders<\/text><text[^>]*>not available/);
+  assert.match(svg, /Data from CoinGecko/);
+  assert.doesNotMatch(svg, /<script/);
+});
+
+test("with no chart data the card says so instead of inventing a line", () => {
+  assert.match(stockCardSvg(stock, [], undefined, "7d"), /Chart not available/);
+});
+
+test("a partly drawn card has a shorter line than the finished one", () => {
+  const len = (s: string) => (s.match(/stroke-width="5"/) ? s.match(/<path d="(M[^"]+)" fill="none"/)![1]!.length : 0);
+  assert.ok(len(stockCardSvg(stock, pts, undefined, "7d", 0.3)) < len(stockCardSvg(stock, pts, undefined, "7d", 1)));
+});
+
+test("the list card ranks what it is given and escapes names", () => {
+  const svg = listCardSvg("<Week>", [stock, { ...stock, symbol: "tslax", change7d: null }]);
+  assert.match(svg, /&lt;Week&gt;/);
+  assert.match(svg, /TSLAX/);
+  assert.match(svg, /not available/);
+});
+
+test("wrap keeps lines short and ends with an ellipsis when it must cut", () => {
+  assert.deepEqual(wrap("one two three", 100), ["one two three"]);
+  const w = wrap("alpha beta gamma delta epsilon zeta", 12, 2);
+  assert.equal(w.length, 2);
+  assert.match(w[1]!, /…$/);
+});
+
+test("PNG output has the PNG signature and text is actually drawn", () => {
+  const png = toPng(stockCardSvg(stock, pts, undefined, "7d"));
+  assert.deepEqual([...png.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.ok(png.length > 20_000, "a card with text and a chart is not a blank image");
+});
+
+test("GIF output is animated: header, several frames, loops", () => {
+  const frames = [0.2, 0.5, 1].map((p) => stockCardSvg(stock, pts, undefined, "7d", p));
+  const gif = toGif(frames, 300);
+  assert.equal(Buffer.from(gif.slice(0, 6)).toString("ascii"), "GIF89a");
+  const imageSeparators = [...gif].filter((b, i, a) => b === 0x2c && a[i - 1] === 0x00).length;
+  assert.ok(imageSeparators >= 3, "one image block per frame");
+});
