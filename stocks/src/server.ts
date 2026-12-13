@@ -4,7 +4,7 @@ import { cors } from "hono/cors";
 import { chartSvg, isRange, type Range } from "./chart.js";
 import { cached, findStock, listStocks, priceSeries, stockDetail, type Stock } from "./data.js";
 import { dashboard, emailPreviewPage, embedPage, groupEmail, groupPage, stockEmail, stockPage } from "./pages.js";
-import { listCardSvg, stockCardSvg } from "./share.js";
+import { isTheme, listCardSvg, stockCardSvg } from "./share.js";
 import { toGif, toPng } from "./render.js";
 
 export const app = new Hono();
@@ -112,17 +112,19 @@ app.get("/share/:name", async (c) => {
   const [, key, ext] = m as unknown as [string, string, "png" | "gif"];
   c.header("Cache-Control", "public, max-age=600");
   const send = (bytes: Uint8Array, type: string) => { c.header("Content-Type", type); return c.body(bytes as unknown as ArrayBuffer); };
+  const theme = isTheme(c.req.query("theme")) ? (c.req.query("theme") as "light" | "dark") : "light";
+  const weeks = async (stocks: Stock[]) => Object.fromEntries(await Promise.all(stocks.slice(0, 8).map(async (s) => [s.address, await priceSeries(s.address, "7d").catch(() => [])] as const)));
   try {
-    if (key === "market" && ext === "png") return send(toPng(listCardSvg("Biggest moves this week", await biggestMoves())), "image/png");
-    if (key === "list" && ext === "png") return send(toPng(listCardSvg("My tokenized stocks", await picked(c.req.query("s")))), "image/png");
+    if (key === "market" && ext === "png") { const m = await biggestMoves(); return send(toPng(listCardSvg("Biggest moves this week", m, await weeks(m), theme)), "image/png"); }
+    if (key === "list" && ext === "png") { const l = await picked(c.req.query("s")); return send(toPng(listCardSvg("My tokenized stocks", l, await weeks(l), theme)), "image/png"); }
     const s = await findStock(key);
     if (!s) return c.text("No such stock.", 404);
     const range = rangeOf(c.req.query("range"));
     const [points, detail] = await Promise.all([priceSeries(s.address, range).catch(() => []), stockDetail(s.address).catch(() => undefined)]);
-    if (ext === "png") return send(toPng(stockCardSvg(s, points, detail, range)), "image/png");
+    if (ext === "png") return send(toPng(stockCardSvg(s, points, detail, range, 1, theme)), "image/png");
     const frames = 24;
-    const gif = await cached(`gif:${s.address}:${range}`, 10 * 60_000, async () =>
-      toGif(Array.from({ length: frames }, (_, i) => stockCardSvg(s, points, detail, range, (i + 1) / frames)), 600));
+    const gif = await cached(`gif:${s.address}:${range}:${theme}`, 10 * 60_000, async () =>
+      toGif(Array.from({ length: frames }, (_, i) => stockCardSvg(s, points, detail, range, (i + 1) / frames, theme)), 600));
     return send(gif, "image/gif");
   } catch (e) { console.error(e); return failed(c); }
 });

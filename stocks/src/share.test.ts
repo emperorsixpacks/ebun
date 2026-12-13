@@ -26,7 +26,7 @@ test("a partly drawn card has a shorter line than the finished one", () => {
 });
 
 test("the list card ranks what it is given and escapes names", () => {
-  const svg = listCardSvg("<Week>", [stock, { ...stock, symbol: "tslax", change7d: null }]);
+  const svg = listCardSvg("<Week>", [stock, { ...stock, symbol: "tslax", change7d: null }], { a: pts });
   assert.match(svg, /&lt;Week&gt;/);
   assert.match(svg, /TSLAX/);
   assert.match(svg, /not available/);
@@ -51,4 +51,21 @@ test("GIF output is animated: header, several frames, loops", () => {
   assert.equal(Buffer.from(gif.slice(0, 6)).toString("ascii"), "GIF89a");
   const imageSeparators = [...gif].filter((b, i, a) => b === 0x2c && a[i - 1] === 0x00).length;
   assert.ok(imageSeparators >= 3, "one image block per frame");
+});
+
+test("the list card draws a small chart per stock, and says so when a week of prices is missing", () => {
+  const withSeries = listCardSvg("Week", [stock], { [stock.address]: pts });
+  assert.match(withSeries, /stroke-width="3\.5"/);
+  const without = listCardSvg("Week", [stock], {});
+  assert.doesNotMatch(without, /stroke-width="3\.5"/);
+  assert.match(without, /not available/);
+});
+
+test("the dark theme swaps the background and text colours but keeps the data", () => {
+  const light = stockCardSvg(stock, pts, undefined, "7d");
+  const dark = stockCardSvg(stock, pts, undefined, "7d", 1, "dark");
+  assert.match(light, /fill="#EEF1EA"\/>/);
+  assert.match(dark, /<rect width="1200" height="630" fill="#0F2A22"\/>/);
+  assert.match(dark, /\$2\.17M/);
+  assert.notEqual(light, dark);
 });
