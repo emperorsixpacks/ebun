@@ -12,13 +12,19 @@ const row = (s: Stock) => `<b>${esc(s.symbol.toUpperCase())}</b>  ${price(s.pric
 const watched = async (userId: number) => (await db().query<{ symbol: string }>("select symbol from watchlist where user_id = $1 order by added_at", [userId])).rows.map((r) => r.symbol);
 const unavailable = "CoinGecko data is unavailable right now. Try again in a minute.";
 
+/** Make the message unfold the card for `path` (a large picture above the text). Without a public stocks address there is nothing to link to. */
+const card = (stocksUrl: string | undefined, path: string) =>
+  stocksUrl ? { link_preview_options: { url: `${stocksUrl}${path}`, prefer_large_media: true, show_above_text: true } } : { link_preview_options: { is_disabled: true } };
+const shareLine = (stocksUrl: string | undefined, path: string) => (stocksUrl ? `\nShare it: ${stocksUrl}${path}` : "");
+const listPath = (symbols: string[]) => (symbols.length ? `/l?s=${symbols.join(",")}` : "/m");
+
 export function registerStocks(bot: Bot, stocksUrl?: string) {
   const open = (path = "") => (stocksUrl ? { reply_markup: { inline_keyboard: [[{ text: "Open the dashboard", url: `${stocksUrl}${path}` }]] } } : {});
 
   bot.command("stocks", async (ctx) => {
     try {
       const top = (await listStocks()).slice(0, 8);
-      await ctx.reply(["<b>Most traded tokenized stocks on Solana</b>", "", ...top.map(row), "", "Track one: /watch nvda · Details: /stock nvda", "<i>Data from CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open() });
+      await ctx.reply(["<b>Most traded tokenized stocks on Solana</b>", "", ...top.map(row), "", "Track one: /watch nvda · Details: /stock nvda", "<i>Data from CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open(), ...card(stocksUrl, "/m") });
     } catch { await ctx.reply(unavailable); }
   });
 
@@ -26,7 +32,7 @@ export function registerStocks(bot: Bot, stocksUrl?: string) {
     try {
       const s = await lookup(ctx.match);
       if (!s) return void (await ctx.reply("Which stock? e.g. /stock nvda. See /stocks for the list."));
-      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), `24h volume ${usd(s.volume24h)} · pool liquidity ${usd(s.liquidity)}`, "", esc(s.takeaway), "", "<i>Data from CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open(`/s/${s.symbol}`) });
+      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), `24h volume ${usd(s.volume24h)} · pool liquidity ${usd(s.liquidity)}`, "", esc(s.takeaway), "", "<i>Data from CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, `/s/${s.symbol}`), { parse_mode: "HTML", ...open(`/s/${s.symbol}`), ...card(stocksUrl, `/s/${s.symbol}`) });
     } catch { await ctx.reply(unavailable); }
   });
 
@@ -51,7 +57,21 @@ export function registerStocks(bot: Bot, stocksUrl?: string) {
       const mine = await watched(ctx.from!.id);
       if (!mine.length) return void (await ctx.reply("Your list is empty. Add stocks with /watch nvda, or browse /stocks."));
       const all = await listStocks();
-      await ctx.reply(["<b>Your watchlist</b>", "", ...mine.map((m) => { const s = all.find((x) => x.symbol.toLowerCase() === m); return s ? row(s) : `${esc(m.toUpperCase())}  not available`; }), "", "<i>Data from CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open() });
+      await ctx.reply(["<b>Your watchlist</b>", "", ...mine.map((m) => { const s = all.find((x) => x.symbol.toLowerCase() === m); return s ? row(s) : `${esc(m.toUpperCase())}  not available`; }), "", "<i>Data from CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, listPath(mine)), { parse_mode: "HTML", ...open(), ...card(stocksUrl, listPath(mine)) });
+    } catch { await ctx.reply(unavailable); }
+  });
+
+  bot.command("share", async (ctx) => {
+    try {
+      const arg = ctx.match.trim();
+      if (!stocksUrl) return void (await ctx.reply("Sharing isn't switched on yet."));
+      if (!arg) {
+        const mine = await watched(ctx.from!.id);
+        return void (await ctx.reply(`${mine.length ? "Your watchlist" : "This week's biggest moves"}, as a card anyone can open:${shareLine(stocksUrl, listPath(mine))}`, card(stocksUrl, listPath(mine))));
+      }
+      const s = await lookup(arg);
+      if (!s) return void (await ctx.reply("Which stock? e.g. /share nvda"));
+      await ctx.reply(`${s.name}, as a card anyone can open:${shareLine(stocksUrl, `/s/${s.symbol}`)}`, card(stocksUrl, `/s/${s.symbol}`));
     } catch { await ctx.reply(unavailable); }
   });
 
@@ -62,7 +82,8 @@ export function registerStocks(bot: Bot, stocksUrl?: string) {
       return void (await ctx.reply(arg === "off" ? "No more weekly recaps. /recap on brings them back." : "Weekly recaps are on. They arrive on Mondays."));
     }
     try {
-      await ctx.reply(recapText(await listStocks(), await watched(ctx.from!.id)), { parse_mode: "HTML", ...open() });
+      const mine = await watched(ctx.from!.id);
+      await ctx.reply(recapText(await listStocks(), mine) + shareLine(stocksUrl, listPath(mine)), { parse_mode: "HTML", ...open(), ...card(stocksUrl, listPath(mine)) });
     } catch { await ctx.reply(unavailable); }
   });
 }
@@ -73,7 +94,7 @@ const MONDAY = 1, SEND_HOUR_UTC = 9;
  * Every 30 minutes: on Monday morning (UTC), send the recap to everyone who has started the bot and hasn't had one this week.
  * Nobody has to ask for it. People tracking stocks get their own; everyone else gets the market's. /recap off stops it.
  */
-export function startRecapScheduler(bot: Bot) {
+export function startRecapScheduler(bot: Bot, stocksUrl?: string) {
   async function tick() {
     const now = new Date();
     if (now.getUTCDay() !== MONDAY || now.getUTCHours() < SEND_HOUR_UTC) return;
@@ -91,7 +112,7 @@ export function startRecapScheduler(bot: Bot) {
         try {
           const mine = await watched(id);
           const tip = mine.length ? "" : "Track the ones you care about with /watch nvda and this becomes yours.\n";
-          await bot.api.sendMessage(id, `${recapText(all, mine)}\n\n${tip}/recap off to stop these.`, { parse_mode: "HTML" });
+          await bot.api.sendMessage(id, `${recapText(all, mine)}\n\n${tip}/recap off to stop these.${shareLine(stocksUrl, listPath(mine))}`, { parse_mode: "HTML", ...card(stocksUrl, listPath(mine)) });
         }
         catch (e) { console.error("recap not delivered to", id, e instanceof Error ? e.message : e); }
       }

@@ -8,7 +8,7 @@ if (!BOT_TOKEN || !GROQ_API_KEY || !process.env.DATABASE_URL) {
 }
 
 const bot = createBot({ token: BOT_TOKEN, groqKey: GROQ_API_KEY, groqModel: GROQ_MODEL, webappUrl: WEBAPP_URL, stocksUrl: process.env.STOCKS_URL?.replace(/\/$/, "") });
-startRecapScheduler(bot);
+startRecapScheduler(bot, process.env.STOCKS_URL?.replace(/\/$/, ""));
 process.once("SIGINT", () => bot.stop());
 process.once("SIGTERM", () => bot.stop());
 
