@@ -1,4 +1,5 @@
 import type { Bot } from "grammy";
+import type { InlineQueryResult } from "grammy/types";
 import { db } from "@ebun/api";
 import { esc, findStock, listStocks, pct, price, recapText, usd, type Stock } from "@ebun/stocks";
 
@@ -19,12 +20,14 @@ const shareLine = (stocksUrl: string | undefined, path: string) => (stocksUrl ? 
 const listPath = (symbols: string[]) => (symbols.length ? `/l?s=${symbols.join(",")}` : "/m");
 
 export function registerStocks(bot: Bot, stocksUrl?: string) {
-  const open = (path = "") => (stocksUrl ? { reply_markup: { inline_keyboard: [[{ text: "Open the dashboard", url: `${stocksUrl}${path}` }]] } } : {});
+  /** The buttons under a reply: open the page, and Share, which opens Telegram's chat picker with an inline query already typed. */
+  const open = (path = "", share?: string) =>
+    stocksUrl ? { reply_markup: { inline_keyboard: [[{ text: "Open the dashboard", url: `${stocksUrl}${path}` }, ...(share ? [{ text: "Share", switch_inline_query: share }] : [])]] } } : {};
 
   bot.command("stocks", async (ctx) => {
     try {
       const top = (await listStocks()).slice(0, 8);
-      await ctx.reply(["<b>Most traded tokenized stocks on Solana</b>", "", ...top.map(row), "", "Track one: /watch nvda · Details: /stock nvda", "<i>Data from CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open(), ...card(stocksUrl, "/m") });
+      await ctx.reply(["<b>Most traded tokenized stocks on Solana</b>", "", ...top.map(row), "", "Track one: /watch nvda · Details: /stock nvda", "<i>Data from CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open("", "movers"), ...card(stocksUrl, "/m") });
     } catch { await ctx.reply(unavailable); }
   });
 
@@ -32,7 +35,7 @@ export function registerStocks(bot: Bot, stocksUrl?: string) {
     try {
       const s = await lookup(ctx.match);
       if (!s) return void (await ctx.reply("Which stock? e.g. /stock nvda. See /stocks for the list."));
-      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), `24h volume ${usd(s.volume24h)} · pool liquidity ${usd(s.liquidity)}`, "", esc(s.takeaway), "", "<i>Data from CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, `/s/${s.symbol}`), { parse_mode: "HTML", ...open(`/s/${s.symbol}`), ...card(stocksUrl, `/s/${s.symbol}`) });
+      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), `24h volume ${usd(s.volume24h)} · pool liquidity ${usd(s.liquidity)}`, "", esc(s.takeaway), "", "<i>Data from CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, `/s/${s.symbol}`), { parse_mode: "HTML", ...open(`/s/${s.symbol}`, s.symbol), ...card(stocksUrl, `/s/${s.symbol}`) });
     } catch { await ctx.reply(unavailable); }
   });
 
@@ -57,7 +60,7 @@ export function registerStocks(bot: Bot, stocksUrl?: string) {
       const mine = await watched(ctx.from!.id);
       if (!mine.length) return void (await ctx.reply("Your list is empty. Add stocks with /watch nvda, or browse /stocks."));
       const all = await listStocks();
-      await ctx.reply(["<b>Your watchlist</b>", "", ...mine.map((m) => { const s = all.find((x) => x.symbol.toLowerCase() === m); return s ? row(s) : `${esc(m.toUpperCase())}  not available`; }), "", "<i>Data from CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, listPath(mine)), { parse_mode: "HTML", ...open(), ...card(stocksUrl, listPath(mine)) });
+      await ctx.reply(["<b>Your watchlist</b>", "", ...mine.map((m) => { const s = all.find((x) => x.symbol.toLowerCase() === m); return s ? row(s) : `${esc(m.toUpperCase())}  not available`; }), "", "<i>Data from CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, listPath(mine)), { parse_mode: "HTML", ...open("", "mine"), ...card(stocksUrl, listPath(mine)) });
     } catch { await ctx.reply(unavailable); }
   });
 
@@ -83,9 +86,33 @@ export function registerStocks(bot: Bot, stocksUrl?: string) {
     }
     try {
       const mine = await watched(ctx.from!.id);
-      await ctx.reply(recapText(await listStocks(), mine) + shareLine(stocksUrl, listPath(mine)), { parse_mode: "HTML", ...open(), ...card(stocksUrl, listPath(mine)) });
+      await ctx.reply(recapText(await listStocks(), mine) + shareLine(stocksUrl, listPath(mine)), { parse_mode: "HTML", ...open("", "mine"), ...card(stocksUrl, listPath(mine)) });
     } catch { await ctx.reply(unavailable); }
   });
+}
+
+/**
+ * Inline results for @bot <something> in any chat: a stock by ticker or name, "movers" for the week, "mine" for the watchlist.
+ * Returns undefined when the query isn't about stocks (empty, or starts with a number, which is a bill).
+ */
+export async function inlineStocks(q: string, userId: number, stocksUrl?: string): Promise<InlineQueryResult[] | undefined> {
+  const text = q.trim().toLowerCase();
+  if (!stocksUrl || !text || /^\d/.test(text)) return undefined;
+  const result = (id: string, title: string, description: string, path: string, body: string): InlineQueryResult => ({
+    type: "article", id, title, description,
+    input_message_content: { message_text: `${body}\n${stocksUrl}${path}`, link_preview_options: { url: `${stocksUrl}${path}`, prefer_large_media: true, show_above_text: true } },
+  });
+  if (["movers", "market", "week"].includes(text)) return [result("m", "This week's biggest moves", "Tokenized stocks on Solana", "/m", "Biggest moves in tokenized stocks this week:")];
+  if (["mine", "list", "watchlist"].includes(text)) {
+    const mine = await watched(userId);
+    return [result("l", mine.length ? "My watchlist" : "This week's biggest moves", mine.length ? mine.map((m) => m.toUpperCase()).join(", ") : "You aren't watching any yet", listPath(mine), mine.length ? "My tokenized stocks:" : "Biggest moves in tokenized stocks this week:")];
+  }
+  const key = text.replace(/^(stock|share)\s+/, "").replace(/^\$/, "");
+  const all = await listStocks();
+  return all
+    .filter((s) => s.symbol.toLowerCase().startsWith(key) || s.name.toLowerCase().includes(key))
+    .slice(0, 8)
+    .map((s) => result(`s-${s.symbol}`, `${s.name} ${price(s.price)}`, `${pct(s.change7d)} over 7 days`, `/s/${s.symbol}`, `${s.name}: ${s.takeaway}`));
 }
 
 const MONDAY = 1, SEND_HOUR_UTC = 9;

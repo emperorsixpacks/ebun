@@ -1,7 +1,7 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
 import { billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent } from "./agent.js";
-import { registerStocks } from "./stocks.js";
+import { inlineStocks, registerStocks } from "./stocks.js";
 
 export interface BotConfig { token: string; groqKey: string; groqModel: string; webappUrl?: string; stocksUrl?: string }
 
@@ -121,6 +121,11 @@ export function createBot(cfg: BotConfig) {
 
   bot.on("inline_query", async (ctx) => {
     const opts = { cache_time: 0, is_personal: true };
+    // Anything that isn't an amount is a stock search, and sharing a stock needs no payout wallet.
+    try {
+      const stocks = await inlineStocks(ctx.inlineQuery.query, ctx.from.id, cfg.stocksUrl);
+      if (stocks) return ctx.answerInlineQuery(stocks, { cache_time: 30, is_personal: true });
+    } catch (e) { console.error("inline stocks failed:", e instanceof Error ? e.message : e); }
     if (!(await hasPayoutWallet(ctx.from.id))) {
       return ctx.answerInlineQuery([], { ...opts, button: { text: "Set where you get paid first", start_parameter: "wallet" } });
     }
@@ -178,7 +183,7 @@ export function createBot(cfg: BotConfig) {
     return ctx.reply(`Done. Bills you create from now on pay out USDC to ${address.slice(0, 4)}…${address.slice(-4)}.\nPayments go straight to that wallet and can't be reversed, so check it's one you control. Bills you already made keep their old wallet.`);
   });
 
-  bot.command("help", (ctx) => ctx.reply("Set where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet.\nOrganising for someone else? Add “to <wallet address>” and the money goes straight there instead of to you.\n\nTokenized stocks: /stocks for the most traded, /stock nvda for one, /watch nvda to track it, /watchlist, /share to send a card to anyone, and /recap for the week (it also arrives every Monday on its own; /recap off to stop)."));
+  bot.command("help", (ctx) => ctx.reply("Set where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet.\nOrganising for someone else? Add “to <wallet address>” and the money goes straight there instead of to you.\n\nTokenized stocks: /stocks for the most traded, /stock nvda for one, /watch nvda to track it, /watchlist, /share to send a card to anyone (or type @with_ebun_bot tsla in any chat), and /recap for the week (it also arrives every Monday on its own; /recap off to stop)."));
 
   bot.on("message:text", async (ctx) => {
     // In a group only react when someone mentions the bot; in private, every message is a request.
