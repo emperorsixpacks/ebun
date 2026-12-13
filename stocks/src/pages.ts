@@ -17,11 +17,29 @@ pre{background:#0F2A22;color:#EEF1EA;padding:12px;border-radius:8px;overflow:aut
 button,.btn{background:var(--gold);color:var(--ink);border:0;border-radius:8px;padding:8px 14px;font:600 14px system-ui;cursor:pointer;text-decoration:none;display:inline-block}
 .tabs a{margin-right:8px}.tabs a.on{font-weight:800;text-decoration:none;color:var(--ink)}img.chart{max-width:100%;height:auto;border-radius:12px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stats b{display:block;font-size:19px}
-footer{margin-top:30px}`;
+footer{margin-top:30px}.share button,.share .btn{margin:0 6px 6px 0}.frame{border:0;width:100%;height:430px;border-radius:12px;background:var(--paper)}img.card-img{width:100%;max-width:1200px;border-radius:12px;display:block}`;
 
-const shell = (title: string, body: string) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body><main>${body}
+const shell = (title: string, body: string, head = "") =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>${head}<style>${CSS}</style></head><body><main>${body}
 <footer class="small soft">Prices, volume, liquidity and holder data provided by <a href="https://www.coingecko.com?utm_source=ebun-stocks&utm_medium=referral" rel="noopener">CoinGecko</a>. Not financial advice.</footer></main></body></html>`;
+
+/** What a pasted link shows in Telegram, WhatsApp, X, Slack and iMessage. */
+const preview = (o: { title: string; description: string; image: string; url: string }) =>
+  `<meta property="og:type" content="website"><meta property="og:site_name" content="Ebun Stocks"><meta property="og:title" content="${esc(o.title)}"><meta property="og:description" content="${esc(o.description)}">` +
+  `<meta property="og:image" content="${esc(o.image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:url" content="${esc(o.url)}">` +
+  `<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(o.title)}"><meta name="twitter:description" content="${esc(o.description)}"><meta name="twitter:image" content="${esc(o.image)}">`;
+
+/** Copy and share buttons. The email button copies an image that links back, since email apps block scripts. */
+const shareBar = (url: string, text: string, emailHtml: string) => {
+  const u = encodeURIComponent(url), t = encodeURIComponent(text);
+  return `<div class="card"><b>Share this</b><p class="small soft">Paste the link anywhere and it unfolds into the card above. The email button copies a picture that links back here.</p>
+<p class="share"><button onclick="cp(${esc(JSON.stringify(url))},this)">Copy link</button>
+<a class="btn" href="https://t.me/share/url?url=${u}&text=${t}" target="_blank" rel="noopener">Telegram</a>
+<a class="btn" href="https://wa.me/?text=${t}%20${u}" target="_blank" rel="noopener">WhatsApp</a>
+<a class="btn" href="https://twitter.com/intent/tweet?url=${u}&text=${t}" target="_blank" rel="noopener">X</a>
+<button onclick="cp(${esc(JSON.stringify(emailHtml))},this)">Copy for email</button></p></div>
+<script>function cp(v,b){const o=b.textContent;const done=()=>{b.textContent='Copied';setTimeout(()=>b.textContent=o,1400)};(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(done,()=>{const a=document.createElement('textarea');a.value=v;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();done()})}</script>`;
+};
 
 const cls = (v: number | null) => (v === null ? "" : v < 0 ? "down" : "up");
 
@@ -46,23 +64,53 @@ export function dashboard(stocks: Stock[]): string {
 
 export function stockPage(s: Stock, range: Range, origin: string): string {
   const k = encodeURIComponent(s.symbol);
-  const img = `${origin}/embed/${k}.svg?range=${range}`;
-  const page = `${origin}/embed/${k}?range=${range}`;
-  const imgSnippet = `<a href="${page}"><img src="${img}" alt="${esc(s.name)} price, ${range}" width="640"></a>`;
-  const iframeSnippet = `<iframe src="${page}" width="640" height="420" style="border:0" loading="lazy" title="${esc(s.name)} chart"></iframe>`;
+  const page = `${origin}/s/${k}?range=${range}`;
+  const embed = `${origin}/embed/${k}?range=${range}`;
+  const png = `${origin}/share/${k}.png?range=${range}`;
+  const gif = `${origin}/share/${k}.gif?range=${range}`;
+  const emailGif = `<a href="${page}"><img src="${gif}" alt="${esc(s.name)} price, ${range}" width="600"></a>`;
+  const emailSvg = `<a href="${embed}"><img src="${origin}/embed/${k}.svg?range=${range}" alt="${esc(s.name)} price, ${range}" width="640"></a>`;
+  const iframeSnippet = `<iframe src="${embed}" width="640" height="420" style="border:0" loading="lazy" title="${esc(s.name)} chart"></iframe>`;
   const tabs = RANGES.map((r) => `<a href="/s/${k}?range=${r}" class="${r === range ? "on" : ""}">${r}</a>`).join("");
   const stat = (label: string, v: string, c = "") => `<div><span class="soft small">${label}</span><b class="${c}">${esc(v)}</b></div>`;
+  const desc = `${s.takeaway} Data from CoinGecko.`;
   return shell(
     `${s.name} · Ebun Stocks`,
     `<p><a href="/">← All stocks</a></p><h1>${esc(s.name)} <span class="soft">${esc(s.symbol.toUpperCase())}</span></h1>
 <p>${esc(s.takeaway)}</p>
 <div class="card stats">${stat("Price", price(s.price))}${stat("24h", pct(s.change24h), cls(s.change24h))}${stat("7d", pct(s.change7d), cls(s.change7d))}${stat("24h volume", usd(s.volume24h))}${stat("Pool liquidity", usd(s.liquidity))}</div>
 <div class="tabs">${tabs}</div>
-<p><img class="chart" src="/embed/${k}.svg?range=${range}" alt="${esc(s.name)} price chart" width="640"></p>
-<h2>Put this chart on your site</h2>
-<p class="soft small"><b>Email:</b> email apps block scripts, so use the image. It is generated fresh and links to the interactive chart.</p><pre id="a">${esc(imgSnippet)}</pre>
-<p class="soft small"><b>Web page:</b> an interactive chart you can hover.</p><pre id="b">${esc(iframeSnippet)}</pre>
+<iframe class="frame" src="/embed/${k}?range=${range}" title="${esc(s.name)} interactive chart"></iframe>
+${shareBar(page, `${s.name} (${s.symbol.toUpperCase()}): ${s.takeaway}`, emailGif)}
+<h2>The share card</h2>
+<img class="card-img" src="${png}" alt="${esc(s.name)} share card" width="1200" height="630">
+<p class="small soft">Animated version for email and chats: <a href="${gif}">${gif}</a></p>
+<h2>Put it on your site or in an email</h2>
+<p class="soft small"><b>Animated image</b> (plays in email and chats, links back here):</p><pre>${esc(emailGif)}</pre>
+<p class="soft small"><b>Plain image</b> (lightest, works everywhere):</p><pre>${esc(emailSvg)}</pre>
+<p class="soft small"><b>Interactive chart</b> for web pages (hover it):</p><pre>${esc(iframeSnippet)}</pre>
 <p class="small soft">Token address: <code>${esc(s.address)}</code></p>`,
+    preview({ title: `${s.name}: ${price(s.price)} (${pct(s.change7d)} 7d)`, description: desc, image: png, url: page }),
+  );
+}
+
+const picks = (stocks: Stock[]) =>
+  `<div class="card" style="overflow-x:auto"><table><thead><tr><th>Stock</th><th>Price</th><th>24h</th><th>7d</th><th>24h volume</th></tr></thead><tbody>${stocks
+    .map((s) => `<tr class="row" onclick="location='/s/${encodeURIComponent(s.symbol)}'"><td><b>${esc(s.name)}</b> <span class="soft small">${esc(s.symbol.toUpperCase())}</span></td><td>${price(s.price)}</td><td class="${cls(s.change24h)}">${pct(s.change24h)}</td><td class="${cls(s.change7d)}">${pct(s.change7d)}</td><td>${usd(s.volume24h)}</td></tr>`)
+    .join("")}</tbody></table></div>`;
+
+/** A shareable page for a set of stocks: the market's biggest moves, or a list somebody picked. */
+export function groupPage(opts: { title: string; blurb: string; stocks: Stock[]; origin: string; path: string; imagePath: string }): string {
+  const page = `${opts.origin}${opts.path}`;
+  const image = `${opts.origin}${opts.imagePath}`;
+  const email = `<a href="${page}"><img src="${image}" alt="${esc(opts.title)}" width="600"></a>`;
+  return shell(
+    `${opts.title} · Ebun Stocks`,
+    `<p><a href="/">← All stocks</a></p><h1>${esc(opts.title)}</h1><p class="soft">${esc(opts.blurb)}</p>
+<img class="card-img" src="${esc(opts.imagePath)}" alt="${esc(opts.title)}" width="1200" height="630">
+${shareBar(page, `${opts.title} on Solana`, email)}
+${picks(opts.stocks)}`,
+    preview({ title: opts.title, description: `${opts.blurb} Data from CoinGecko.`, image, url: page }),
   );
 }
 

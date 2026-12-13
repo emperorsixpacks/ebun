@@ -2,8 +2,10 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { chartSvg, isRange, type Range } from "./chart.js";
-import { findStock, listStocks, priceSeries } from "./data.js";
-import { dashboard, embedPage, stockPage } from "./pages.js";
+import { cached, findStock, listStocks, priceSeries, stockDetail, type Stock } from "./data.js";
+import { dashboard, embedPage, groupPage, stockPage } from "./pages.js";
+import { listCardSvg, stockCardSvg } from "./share.js";
+import { toGif, toPng } from "./render.js";
 
 export const app = new Hono();
 app.use("/api/*", cors());
@@ -54,6 +56,52 @@ app.get("/embed/:name", async (c) => {
     c.header("Content-Type", "image/svg+xml; charset=utf-8");
     c.header("Cache-Control", "public, max-age=300");
     return c.body(chartSvg({ symbol: s.symbol, name: s.name, range, points }));
+  } catch (e) { console.error(e); return failed(c); }
+});
+
+const biggestMoves = async (): Promise<Stock[]> =>
+  [...(await listStocks())].filter((s) => s.change7d !== null).sort((a, b) => Math.abs(b.change7d!) - Math.abs(a.change7d!)).slice(0, 8);
+
+/** Up to 8 stocks named in ?s=nvdax,tslax. Unknown names are ignored. */
+const picked = async (q: string | undefined): Promise<Stock[]> => {
+  const want = [...new Set((q ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean))].slice(0, 8);
+  const all = await listStocks();
+  return want.map((w) => all.find((s) => s.symbol.toLowerCase() === w || s.symbol.toLowerCase() === `${w}x`)).filter((s): s is Stock => !!s);
+};
+
+app.get("/m", async (c) => {
+  try { return c.html(groupPage({ title: "Biggest moves in tokenized stocks this week", blurb: "The tokenized stocks on Solana that moved the most over 7 days.", stocks: await biggestMoves(), origin: origin(c.req.url), path: "/m", imagePath: "/share/market.png" })); }
+  catch (e) { console.error(e); return failed(c); }
+});
+
+app.get("/l", async (c) => {
+  try {
+    const stocks = await picked(c.req.query("s"));
+    if (!stocks.length) return c.text("Name some stocks, e.g. /l?s=nvdax,tslax", 400);
+    const s = stocks.map((x) => x.symbol).join(",");
+    return c.html(groupPage({ title: "My tokenized stocks", blurb: `${stocks.map((x) => x.symbol.toUpperCase()).join(", ")}: price and the week's move.`, stocks, origin: origin(c.req.url), path: `/l?s=${s}`, imagePath: `/share/list.png?s=${s}` }));
+  } catch (e) { console.error(e); return failed(c); }
+});
+
+/** The pictures behind the share links: /share/nvdax.png, /share/nvdax.gif (animated), /share/market.png, /share/list.png?s=... */
+app.get("/share/:name", async (c) => {
+  const m = /^([a-z0-9._-]+)\.(png|gif)$/i.exec(c.req.param("name"));
+  if (!m) return c.text("Not found.", 404);
+  const [, key, ext] = m as unknown as [string, string, "png" | "gif"];
+  c.header("Cache-Control", "public, max-age=600");
+  const send = (bytes: Uint8Array, type: string) => { c.header("Content-Type", type); return c.body(bytes as unknown as ArrayBuffer); };
+  try {
+    if (key === "market" && ext === "png") return send(toPng(listCardSvg("Biggest moves this week", await biggestMoves())), "image/png");
+    if (key === "list" && ext === "png") return send(toPng(listCardSvg("My tokenized stocks", await picked(c.req.query("s")))), "image/png");
+    const s = await findStock(key);
+    if (!s) return c.text("No such stock.", 404);
+    const range = rangeOf(c.req.query("range"));
+    const [points, detail] = await Promise.all([priceSeries(s.address, range).catch(() => []), stockDetail(s.address).catch(() => undefined)]);
+    if (ext === "png") return send(toPng(stockCardSvg(s, points, detail, range)), "image/png");
+    const frames = 24;
+    const gif = await cached(`gif:${s.address}:${range}`, 10 * 60_000, async () =>
+      toGif(Array.from({ length: frames }, (_, i) => stockCardSvg(s, points, detail, range, (i + 1) / frames)), 600));
+    return send(gif, "image/gif");
   } catch (e) { console.error(e); return failed(c); }
 });
 
