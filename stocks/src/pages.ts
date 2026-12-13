@@ -29,16 +29,39 @@ const preview = (o: { title: string; description: string; image: string; url: st
   `<meta property="og:image" content="${esc(o.image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:url" content="${esc(o.url)}">` +
   `<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(o.title)}"><meta name="twitter:description" content="${esc(o.description)}"><meta name="twitter:image" content="${esc(o.image)}">`;
 
-/** Copy and share buttons. The email button copies an image that links back, since email apps block scripts. */
-const shareBar = (url: string, text: string, emailHtml: string) => {
+/**
+ * An email-safe block: a table with inline styles, absolute image links, the picture linked to the page,
+ * and the numbers repeated as text underneath, so it still says something when the mail app blocks images.
+ */
+export function emailBlock(o: { title: string; alt: string; image: string; link: string; summary: string }): string {
+  return `<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;background:#EEF1EA;border-radius:12px;font-family:Arial,Helvetica,sans-serif;color:#0F2A22">` +
+    `<tr><td style="padding:16px 20px 8px;font-size:20px;font-weight:bold">${esc(o.title)}</td></tr>` +
+    `<tr><td><a href="${esc(o.link)}"><img src="${esc(o.image)}" width="600" alt="${esc(o.alt)}" style="display:block;width:100%;max-width:600px;height:auto;border:0"></a></td></tr>` +
+    `<tr><td style="padding:12px 20px;font-size:15px;line-height:1.5">${esc(o.summary)}</td></tr>` +
+    `<tr><td style="padding:0 20px 16px"><a href="${esc(o.link)}" style="background:#F0B429;color:#0F2A22;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">Open the interactive chart</a></td></tr>` +
+    `<tr><td style="padding:0 20px 16px;font-size:12px;color:#4a6359">Data from <a href="https://www.coingecko.com" style="color:#4a6359">CoinGecko</a>. Not financial advice.</td></tr></table>`;
+}
+
+/** Copy and share buttons. The email buttons copy a ready block that pastes into Gmail, Apple Mail or Outlook as a picture. */
+const shareBar = (url: string, text: string, email: { still: string; animated?: string; plain: string }) => {
   const u = encodeURIComponent(url), t = encodeURIComponent(text);
-  return `<div class="card"><b>Share this</b><p class="small soft">Paste the link anywhere and it unfolds into the card above. The email button copies a picture that links back here.</p>
+  const mail = (label: string, html: string) => `<button onclick="cpHtml(${esc(JSON.stringify(html))},${esc(JSON.stringify(email.plain))},this)">${label}</button>`;
+  return `<div class="card"><b>Share this</b><p class="small soft">Paste the link anywhere and it unfolds into the card above. The email buttons copy a ready block: paste it straight into your email.</p>
 <p class="share"><button onclick="cp(${esc(JSON.stringify(url))},this)">Copy link</button>
 <a class="btn" href="https://t.me/share/url?url=${u}&text=${t}" target="_blank" rel="noopener">Telegram</a>
 <a class="btn" href="https://wa.me/?text=${t}%20${u}" target="_blank" rel="noopener">WhatsApp</a>
 <a class="btn" href="https://twitter.com/intent/tweet?url=${u}&text=${t}" target="_blank" rel="noopener">X</a>
-<button onclick="cp(${esc(JSON.stringify(emailHtml))},this)">Copy for email</button></p></div>
-<script>function cp(v,b){const o=b.textContent;const done=()=>{b.textContent='Copied';setTimeout(()=>b.textContent=o,1400)};(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(done,()=>{const a=document.createElement('textarea');a.value=v;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();done()})}</script>`;
+${mail(email.animated ? "Copy for email (still)" : "Copy for email", email.still)}${email.animated ? mail("Copy for email (animated)", email.animated) : ""}</p>
+${email.animated ? '<p class="small soft">Animated plays in Gmail and Apple Mail. Outlook on a computer shows only the first frame, so use the still one there.</p>' : ""}</div>
+<script>
+function flash(b){const o=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=o,1400)}
+function cp(v,b){(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(()=>flash(b),()=>{const a=document.createElement('textarea');a.value=v;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();flash(b)})}
+function cpHtml(html,plain,b){
+  if(window.ClipboardItem&&navigator.clipboard&&navigator.clipboard.write){
+    navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([plain],{type:'text/plain'})})]).then(()=>flash(b),()=>legacy(html,b));
+  }else legacy(html,b)}
+function legacy(html,b){const d=document.createElement('div');d.contentEditable='true';d.innerHTML=html;d.style.position='fixed';d.style.left='-9999px';document.body.appendChild(d);const r=document.createRange();r.selectNodeContents(d);const s=getSelection();s.removeAllRanges();s.addRange(r);document.execCommand('copy');s.removeAllRanges();d.remove();flash(b)}
+</script>`;
 };
 
 const cls = (v: number | null) => (v === null ? "" : v < 0 ? "down" : "up");
@@ -68,7 +91,10 @@ export function stockPage(s: Stock, range: Range, origin: string): string {
   const embed = `${origin}/embed/${k}?range=${range}`;
   const png = `${origin}/share/${k}.png?range=${range}`;
   const gif = `${origin}/share/${k}.gif?range=${range}`;
-  const emailGif = `<a href="${page}"><img src="${gif}" alt="${esc(s.name)} price, ${range}" width="600"></a>`;
+  const summary = `${s.name} is ${price(s.price)} (${pct(s.change24h)} today, ${pct(s.change7d)} over 7 days). ${s.takeaway}`;
+  const block = (image: string) => emailBlock({ title: `${s.name} (${s.symbol.toUpperCase()})`, alt: summary, image, link: page, summary });
+  const emailPng = block(png), emailGif = block(gif);
+  const plain = `${s.name}: ${summary} ${page}`;
   const emailSvg = `<a href="${embed}"><img src="${origin}/embed/${k}.svg?range=${range}" alt="${esc(s.name)} price, ${range}" width="640"></a>`;
   const iframeSnippet = `<iframe src="${embed}" width="640" height="420" style="border:0" loading="lazy" title="${esc(s.name)} chart"></iframe>`;
   const tabs = RANGES.map((r) => `<a href="/s/${k}?range=${r}" class="${r === range ? "on" : ""}">${r}</a>`).join("");
@@ -81,12 +107,12 @@ export function stockPage(s: Stock, range: Range, origin: string): string {
 <div class="card stats">${stat("Price", price(s.price))}${stat("24h", pct(s.change24h), cls(s.change24h))}${stat("7d", pct(s.change7d), cls(s.change7d))}${stat("24h volume", usd(s.volume24h))}${stat("Pool liquidity", usd(s.liquidity))}</div>
 <div class="tabs">${tabs}</div>
 <iframe class="frame" src="/embed/${k}?range=${range}" title="${esc(s.name)} interactive chart"></iframe>
-${shareBar(page, `${s.name} (${s.symbol.toUpperCase()}): ${s.takeaway}`, emailGif)}
+${shareBar(page, `${s.name} (${s.symbol.toUpperCase()}): ${s.takeaway}`, { still: emailPng, animated: emailGif, plain })}
 <h2>The share card</h2>
 <img class="card-img" src="${png}" alt="${esc(s.name)} share card" width="1200" height="630">
 <p class="small soft">Animated version for email and chats: <a href="${gif}">${gif}</a></p>
 <h2>Put it on your site or in an email</h2>
-<p class="soft small"><b>Animated image</b> (plays in email and chats, links back here):</p><pre>${esc(emailGif)}</pre>
+<p class="soft small"><b>Email block</b> (for a newsletter tool that takes HTML, such as Mailchimp or Substack; the animated version):</p><pre>${esc(emailGif)}</pre>
 <p class="soft small"><b>Plain image</b> (lightest, works everywhere):</p><pre>${esc(emailSvg)}</pre>
 <p class="soft small"><b>Interactive chart</b> for web pages (hover it):</p><pre>${esc(iframeSnippet)}</pre>
 <p class="small soft">Token address: <code>${esc(s.address)}</code></p>`,
@@ -103,12 +129,13 @@ const picks = (stocks: Stock[]) =>
 export function groupPage(opts: { title: string; blurb: string; stocks: Stock[]; origin: string; path: string; imagePath: string }): string {
   const page = `${opts.origin}${opts.path}`;
   const image = `${opts.origin}${opts.imagePath}`;
-  const email = `<a href="${page}"><img src="${image}" alt="${esc(opts.title)}" width="600"></a>`;
+  const lines = opts.stocks.map((x) => `${x.symbol.toUpperCase()} ${price(x.price)} (${pct(x.change7d)} 7d)`).join("; ");
+  const email = emailBlock({ title: opts.title, alt: `${opts.title}: ${lines}`, image, link: page, summary: lines || opts.blurb });
   return shell(
     `${opts.title} · Ebun Stocks`,
     `<p><a href="/">← All stocks</a></p><h1>${esc(opts.title)}</h1><p class="soft">${esc(opts.blurb)}</p>
 <img class="card-img" src="${esc(opts.imagePath)}" alt="${esc(opts.title)}" width="1200" height="630">
-${shareBar(page, `${opts.title} on Solana`, email)}
+${shareBar(page, `${opts.title} on Solana`, { still: email, plain: `${opts.title}: ${lines} ${page}` })}
 ${picks(opts.stocks)}`,
     preview({ title: opts.title, description: `${opts.blurb} Data from CoinGecko.`, image, url: page }),
   );
