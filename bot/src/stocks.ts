@@ -69,7 +69,10 @@ export function registerStocks(bot: Bot, stocksUrl?: string) {
 
 const MONDAY = 1, SEND_HOUR_UTC = 9;
 
-/** Every 30 minutes: on Monday morning (UTC), send the recap to everyone tracking stocks who hasn't had one this week. */
+/**
+ * Every 30 minutes: on Monday morning (UTC), send the recap to everyone who has started the bot and hasn't had one this week.
+ * Nobody has to ask for it. People tracking stocks get their own; everyone else gets the market's. /recap off stops it.
+ */
 export function startRecapScheduler(bot: Bot) {
   async function tick() {
     const now = new Date();
@@ -79,14 +82,17 @@ export function startRecapScheduler(bot: Bot) {
       const due = await db().query<{ telegram_id: string }>(
         `update users set recap_sent_at = now()
          where recap_off = false and (recap_sent_at is null or recap_sent_at < now() - interval '6 days')
-           and exists (select 1 from watchlist w where w.user_id = users.telegram_id)
          returning telegram_id`,
       );
       if (!due.rows.length) return;
       const all = await listStocks();
       for (const u of due.rows) {
         const id = Number(u.telegram_id);
-        try { await bot.api.sendMessage(id, recapText(all, await watched(id)) + "\n\n/recap off to stop these.", { parse_mode: "HTML" }); }
+        try {
+          const mine = await watched(id);
+          const tip = mine.length ? "" : "Track the ones you care about with /watch nvda and this becomes yours.\n";
+          await bot.api.sendMessage(id, `${recapText(all, mine)}\n\n${tip}/recap off to stop these.`, { parse_mode: "HTML" });
+        }
         catch (e) { console.error("recap not delivered to", id, e instanceof Error ? e.message : e); }
       }
     } catch (e) { console.error("recap run failed:", e instanceof Error ? e.message : e); }
