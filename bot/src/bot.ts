@@ -6,6 +6,7 @@ import { planNotifications } from "./notify.js";
 import { MAX_TRIES, PENDING_MINUTES, allowed, parsePayRequest, type Pending } from "./payme.js";
 import { groupMessageLink } from "./grouplink.js";
 import { esc, senderHtml } from "./sender.js";
+import { richText } from "./richtext.js";
 import { qrPng } from "./qr.js";
 import { loadSession, saveExchange, type Turn } from "./session.js";
 import { db } from "@ebun/api";
@@ -116,19 +117,20 @@ export function createBot(cfg: BotConfig) {
     // What the person will remember seeing, so "yes" or "do that" next turn makes sense to the agent.
     const offered = res.proposals.map((p) => (p.kind === "setting" ? `turn ${p.setting} ${p.value}` : `${p.kind} ${p.symbol.toUpperCase()}`));
     remember?.(offered.length ? `${res.text}\n[Buttons offered: ${offered.join(", ")}]` : res.text);
-    const confirm = kb.inline_keyboard.some((row) => row.length) ? "\n\nTap the button to confirm." : "";
-    const foot = res.looked.length ? "\n\nBased on CoinGecko data. Not financial advice." : "";
-    const body = res.text + confirm + foot;
+    const confirm = kb.inline_keyboard.some((row) => row.length) ? "\n\n<i>Tap the button to confirm.</i>" : "";
+    const foot = res.looked.length ? "\n\n<i>Based on CoinGecko data. Not financial advice.</i>" : "";
+    const symbols = await listStocks().then((all) => all.map((s) => s.symbol.toUpperCase())).catch(() => [] as string[]);
+    const body = richText(res.text, symbols) + confirm + foot;
     const reply_markup = kb.inline_keyboard.some((row) => row.length) ? kb : undefined;
     // For "what's moving", send the picture with the answer. A caption holds about 1,000 characters; a longer answer follows as its own message.
     if (res.looked.includes("market_overview")) {
       const card = await movingCard().catch((e) => { console.error("moving card failed:", e instanceof Error ? e.message : e); return undefined; });
       if (card) {
-        if (body.length <= 1000) return ctx.replyWithPhoto(new InputFile(card, "moving.png"), { caption: body, reply_markup });
+        if (body.length <= 1000) return ctx.replyWithPhoto(new InputFile(card, "moving.png"), { caption: body, parse_mode: "HTML", reply_markup });
         await ctx.replyWithPhoto(new InputFile(card, "moving.png"));
       }
     }
-    return ctx.reply(body, { reply_markup });
+    return ctx.reply(body, { parse_mode: "HTML", reply_markup });
   }
 
   /** The "what's moving today" picture, from the same signals the analyst reads. Nothing when nothing is moving. */
