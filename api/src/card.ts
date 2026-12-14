@@ -50,9 +50,11 @@ export function cardKeyboard(bill: Bill, botUsername: string, slots: Slot[] = []
   if (bill.status === "open") {
     // In a private chat the Pay button opens the app directly, with no detour through /start. Telegram allows that only in private chats.
     const privateChat = bill.chatId !== null && bill.chatId > 0 && !bill.inlineMessageId;
-    const pay = reserved(slots) ? { text: "Pay my share", callback_data: `pay:${bill.ref}` }
-      : webappUrl && privateChat ? { text: "Pay my share", web_app: { url: `${webappUrl}/?bill=${bill.ref}` } }
-      : { text: "Pay my share", url: `https://t.me/${botUsername}?start=${bill.ref}` };
+    // "My share" only makes sense when the bill is split between several people.
+    const text = slots.length === 1 ? "Pay" : "Pay my share";
+    const pay = reserved(slots) ? { text, callback_data: `pay:${bill.ref}` }
+      : webappUrl && privateChat ? { text, web_app: { url: `${webappUrl}/?bill=${bill.ref}` } }
+      : { text, url: `https://t.me/${botUsername}?start=${bill.ref}` };
     return [[pay], [{ text: "QR code", callback_data: `qr:${bill.ref}` }]];
   }
   return [];

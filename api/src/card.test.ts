@@ -105,3 +105,10 @@ test("in a private chat the Pay button opens the app directly; in a group or inl
   assert.match((cardKeyboard(bill({ chatId: 5, inlineMessageId: "i" }), "bot", [], web)[0]![0] as { url: string }).url, /^https:\/\/t\.me\//);
   assert.match((cardKeyboard(bill({ chatId: 5 }), "bot", [])[0]![0] as { url: string }).url, /^https:\/\/t\.me\//, "no app address, no direct button");
 });
+
+test("a bill with one payer says Pay; a split says Pay my share", () => {
+  const one = [slot(1)], several = [slot(1), slot(2)];
+  assert.equal(cardKeyboard(bill(), "bot", one)[0]![0]!.text, "Pay");
+  assert.equal(cardKeyboard(bill({ chatId: 5 }), "bot", one, "https://app.example")[0]![0]!.text, "Pay");
+  assert.equal(cardKeyboard(bill(), "bot", several)[0]![0]!.text, "Pay my share");
+});
