@@ -95,3 +95,7 @@ export function createAgent(apiKey: string, model: string) {
     }
   };
 }
+
+/** Whether a message is about billing someone, so a clarifying question from the bill agent ("which currency?") is shown instead of handing the message to the stock analyst. */
+export const looksLikeBill = (t: string): boolean =>
+  /\b(bill|invoice|owes?|owed|split|pay me)\b/i.test(t) || /\b\d[\d,.]*\s?[km]?\s?(ngn|eur|gbp|cad|aud|myr|php|naira)\b/i.test(t);

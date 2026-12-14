@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { looksLikeBill } from "./agent.js";
 import { analyse, claimsDone, plain, runTool, type Complete, type Deps, type Proposal } from "./analyst.js";
 import type { Stock } from "@ebun/stocks";
 
@@ -95,4 +96,9 @@ test("an offered button is never described as already done", async () => {
   const script = [reply(null, [call("c1", "propose_watch", { symbol: "spyx" })]), reply("SPYX is now on your watchlist.")];
   const res = await analyse("yes", 1, (async () => script.shift()) as never, deps());
   assert.equal(res.text, "Tap the button below to confirm.");
+});
+
+test("bill talk stays with the bill agent so it can ask for a missing currency; stock talk goes to the analyst", () => {
+  for (const t of ["Bill 2000 for lunch", "bill 15k NGN for lunch", "Ada owes me 5000", "split 60k dinner 4 ways", "2000 naira for suya"]) assert.ok(looksLikeBill(t), t);
+  for (const t of ["what's moving today?", "is TSLAX worth a look?", "stop my alerts", "add it to my list", "what about gold?"]) assert.ok(!looksLikeBill(t), t);
 });
