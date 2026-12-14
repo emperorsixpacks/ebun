@@ -8,7 +8,7 @@ Splitting:
 - Equal split between a known number of people ("split 4 ways", "between 3 of us"): set shares to that number.
 - Different amount per person ("Ada 25k, Tunde 15k, Bola 20k"): set allocations, one entry per person; do not set amount.
 - Split between whoever turns up, headcount unknown ("whoever's in", "everyone who joins", "I don't know how many"): set collect to true.
-- People tagged with @ in the message are handled separately and are the only ones charged; just give the total and currency, and ignore tags.
+- People tagged with @ in the message are handled separately and are the only ones charged. If the amount is what EACH person pays ("3000 each", "per person", "500 apiece"), set per_person to true and give that one amount. Otherwise give the total. Either way ignore the tags themselves and any plain names without @.
 - If the user is one of the people splitting and should not pay themselves ("I'm in too", "including me", "my share is covered"), set creator_in to true. For allocations, instead mark the user's own entry with mine true. When creator_in is true, shares counts the user too.
 - If the money should go to a different wallet than the user's own ("pay it to 9Wz…", "send to this address"), set pay_to to that address exactly; never invent one.
 Dollars or a $ sign mean USD.
@@ -39,6 +39,7 @@ const tools: Groq.Chat.Completions.ChatCompletionTool[] = [
           },
           collect: { type: "boolean", description: "Let people tap Join, then divide the total between them" },
           pay_to: { type: "string", description: "A Solana wallet address the money should go to instead of the user's own. Only when the user says to pay a different wallet." },
+          per_person: { type: "boolean", description: "The amount is what each tagged person pays, not a total to divide" },
           creator_in: { type: "boolean", description: "The user is one of the people splitting, so their own share is already covered" },
         },
         required: ["currency"],
@@ -46,6 +47,27 @@ const tools: Groq.Chat.Completions.ChatCompletionTool[] = [
     },
   },
 ];
+
+/**
+ * Settle what the model asked for against the people actually tagged. Tagged people are the only ones charged.
+ * A single allocation is just an amount (a "custom split" needs two people), and "N each" means N per person, not a total.
+ */
+export function settleArgs(
+  args: { amount?: number; allocations?: { name: string; amount: number; mine?: boolean }[]; per_person?: boolean; creator_in?: boolean },
+  tagged: { targets: unknown[]; selfTagged: boolean },
+): { amount: number | undefined; allocations: typeof args.allocations } {
+  let amount = args.amount;
+  let allocations = args.allocations;
+  const people = tagged.targets.length;
+  if (people && allocations?.length === 1 && !allocations[0]!.mine) {
+    amount ??= allocations[0]!.amount;
+    allocations = undefined;
+  }
+  if (people && !allocations?.length && args.per_person && amount !== undefined) {
+    amount = amount * (people + (args.creator_in || tagged.selfTagged ? 1 : 0));
+  }
+  return { amount, allocations };
+}
 
 export interface AgentResult {
   text: string;
@@ -76,11 +98,12 @@ export function createAgent(apiKey: string, model: string) {
 
     // Model output is untrusted: createBill re-validates amount and currency.
     try {
-      const args = JSON.parse(call.function.arguments) as { amount: number; currency: string; note?: string; shares?: number; allocations?: { name: string; amount: number; mine?: boolean }[]; collect?: boolean; creator_in?: boolean; pay_to?: string };
+      const args = JSON.parse(call.function.arguments) as { per_person?: boolean; amount: number; currency: string; note?: string; shares?: number; allocations?: { name: string; amount: number; mine?: boolean }[]; collect?: boolean; creator_in?: boolean; pay_to?: string };
+      const settled = settleArgs({ ...args, creator_in: args.creator_in }, tagged);
       const bill = await createBill({
         creatorId: userId, currency: String(args.currency), note: args.note, chatId,
-        amount: args.amount === undefined ? undefined : Number(args.amount),
-        allocations: args.allocations?.map((x) => ({ name: String(x.name), amount: Number(x.amount), mine: !!x.mine })),
+        amount: settled.amount === undefined ? undefined : Number(settled.amount),
+        allocations: settled.allocations?.map((x) => ({ name: String(x.name), amount: Number(x.amount), mine: !!x.mine })),
         // Tagged people are the only ones charged, an equal share each; the model's own split guess is ignored then.
         payTo: args.pay_to ? String(args.pay_to) : undefined,
         targets: tagged.targets, collect: tagged.targets.length ? false : !!args.collect,
