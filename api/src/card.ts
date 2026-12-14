@@ -43,11 +43,18 @@ export const reserved = (slots: Slot[]) => slots.some((s) => s.status === "open"
  * On a bill reserved for specific people the button is a check instead: Telegram can't hide a button from some
  * people in a chat, so we answer the wrong person with who the bill is for.
  */
-export function cardKeyboard(bill: Bill, botUsername: string, slots: Slot[] = []) {
+export function cardKeyboard(bill: Bill, botUsername: string, slots: Slot[] = [], webappUrl?: string) {
   if (bill.status === "collecting") {
     return [[{ text: "Join", callback_data: `join:${bill.ref}` }, { text: "Lock & split", callback_data: `lock:${bill.ref}` }]];
   }
-  if (bill.status === "open") return [[reserved(slots) ? { text: "Pay my share", callback_data: `pay:${bill.ref}` } : { text: "Pay my share", url: `https://t.me/${botUsername}?start=${bill.ref}` }], [{ text: "QR code", callback_data: `qr:${bill.ref}` }]];
+  if (bill.status === "open") {
+    // In a private chat the Pay button opens the app directly, with no detour through /start. Telegram allows that only in private chats.
+    const privateChat = bill.chatId !== null && bill.chatId > 0 && !bill.inlineMessageId;
+    const pay = reserved(slots) ? { text: "Pay my share", callback_data: `pay:${bill.ref}` }
+      : webappUrl && privateChat ? { text: "Pay my share", web_app: { url: `${webappUrl}/?bill=${bill.ref}` } }
+      : { text: "Pay my share", url: `https://t.me/${botUsername}?start=${bill.ref}` };
+    return [[pay], [{ text: "QR code", callback_data: `qr:${bill.ref}` }]];
+  }
   return [];
 }
 
@@ -76,7 +83,7 @@ export async function refreshCard(ref: string): Promise<void> {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({
         ...where, text: billCard(bill, slots, members),
-        reply_markup: { inline_keyboard: user ? cardKeyboard(bill, user, slots) : [] },
+        reply_markup: { inline_keyboard: user ? cardKeyboard(bill, user, slots, process.env.WEBAPP_URL?.replace(/\/$/, "")) : [] },
       }),
       signal: AbortSignal.timeout(8_000),
     });

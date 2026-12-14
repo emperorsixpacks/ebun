@@ -96,3 +96,12 @@ test("an open bill has a QR code button under the pay button", () => {
   assert.equal((kb[1]![0] as { callback_data: string }).callback_data, `qr:${bill().ref}`);
   assert.deepEqual(cardKeyboard(bill({ status: "paid" }), "bot"), [], "none once it's paid");
 });
+
+test("in a private chat the Pay button opens the app directly; in a group or inline message it goes through the bot", () => {
+  const web = "https://app.example";
+  const priv = cardKeyboard(bill({ chatId: 5 }), "bot", [], web)[0]![0] as unknown as { web_app: { url: string } };
+  assert.equal(priv.web_app.url, `${web}/?bill=${bill().ref}`);
+  assert.match((cardKeyboard(bill({ chatId: -100 }), "bot", [], web)[0]![0] as { url: string }).url, /^https:\/\/t\.me\/bot\?start=/);
+  assert.match((cardKeyboard(bill({ chatId: 5, inlineMessageId: "i" }), "bot", [], web)[0]![0] as { url: string }).url, /^https:\/\/t\.me\//);
+  assert.match((cardKeyboard(bill({ chatId: 5 }), "bot", [])[0]![0] as { url: string }).url, /^https:\/\/t\.me\//, "no app address, no direct button");
+});
