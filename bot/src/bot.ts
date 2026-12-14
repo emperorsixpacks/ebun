@@ -54,7 +54,8 @@ export function createBot(cfg: BotConfig) {
     for (const r of plan.reach) {
       try {
         await bot.api.sendMessage(r.telegramId, `${from} billed you ${r.amount.toLocaleString()} ${bill.currency}${bill.note ? ` for ${bill.note}` : ""}.\nPay with any Solana token, in one tap:`, {
-          reply_markup: { inline_keyboard: [[{ text: "Pay", url: link(ctx, bill.ref) }]] },
+          // The DM is a private chat, so Pay can open the app straight away instead of sending them through /start.
+          reply_markup: { inline_keyboard: [[cfg.webappUrl ? { text: "Pay", web_app: { url: `${cfg.webappUrl}/?bill=${bill.ref}` } } : { text: "Pay", url: link(ctx, bill.ref) }]] },
         });
         done.push(r.label);
       } catch { manual.push(r.label); } // they blocked the bot, or the chat is gone
