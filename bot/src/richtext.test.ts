@@ -18,3 +18,13 @@ test("nothing the model writes can inject markup", () => {
 test("a single paragraph is not italicised, and a text with no known tickers still works", () => {
   assert.equal(richText("Prices are steady.", []), "Prices are steady.");
 });
+
+import { withoutModelNoise } from "./richtext.js";
+
+test("a leaked tool call, a pretend button and the model's own 'tap the button' line are removed", () => {
+  const dirty = 'The token carries concentration risk.\n\npropose_watch({"symbol":"TSLAX"})';
+  assert.equal(withoutModelNoise(dirty), "The token carries concentration risk.");
+  const dirty2 = "Not financial advice.\n\nTap the button below to confirm if you'd like to look at buying NVDAX.\n\n[Buy NVDAX]";
+  assert.equal(withoutModelNoise(dirty2), "Not financial advice.");
+  assert.equal(richText('Fine.\n\npropose_buy({"symbol":"GLDX"})', symbols), "Fine.");
+});
