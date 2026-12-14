@@ -37,7 +37,9 @@ test("price and participants pulling in opposite directions is flagged", () => {
 });
 
 test("heavy trading against the pool and thin pools are flagged", () => {
-  assert.equal(listSignals(stock({ volume24h: 1_500_000, liquidity: 2_000_000 }))[0]!.text, "TSLAX traded 0.8x its pool liquidity today, so the price can jump");
+  // Trading a bit under the pool's size a day is ordinary for these tokens, so it is not flagged. Well over it is.
+  assert.equal(listSignals(stock({ volume24h: 1_500_000, liquidity: 2_000_000 })).some((x) => x.kind === "turnover"), false);
+  assert.equal(listSignals(stock({ volume24h: 3_400_000, liquidity: 2_000_000 }))[0]!.text, "TSLAX traded 1.7x its pool liquidity today, so the price can jump");
   const thin = listSignals(stock({ liquidity: 90_000, volume24h: 1000 }));
   assert.deepEqual(kinds(thin), ["thin"]);
   assert.equal(thin[0]!.level, "note");

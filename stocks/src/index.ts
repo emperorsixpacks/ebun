@@ -10,4 +10,6 @@ export { loadWeek } from "./weekload.js";
 export { weekScript, type Scene, type SceneKind } from "./script.js";
 export { trackedFetch, coingeckoUsage, endpointOf, ENDPOINT_PURPOSE, type Usage } from "./usage.js";
 export { signalsFor, listSignals, deepSignals, whatsMoving, LIMITS, type Signal } from "./signals.js";
+export { movingCardSvg, reasonFor } from "./share.js";
+export { toPng } from "./render.js";
 export { alertMessage, alertable, DAILY_CAP } from "./alerts.js";

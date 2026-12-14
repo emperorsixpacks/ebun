@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { listCardSvg, stockCardSvg, wrap } from "./share.js";
+import { listCardSvg, movingCardSvg, reasonFor, stockCardSvg, wrap } from "./share.js";
+import { listSignals } from "./signals.js";
 import { toGif, toPng } from "./render.js";
 import type { Stock } from "./data.js";
 
@@ -68,4 +69,15 @@ test("the dark theme swaps the background and text colours but keeps the data", 
   assert.match(dark, /<rect width="1200" height="630" fill="#0F2A22"\/>/);
   assert.match(dark, /\$2\.17M/);
   assert.notEqual(light, dark);
+});
+
+
+test("the what's-moving card lists each stock with its 24h move and a short reason, and says when nothing moves", () => {
+  const s: Stock = { ...stock, change24h: -6.1, change1h: -2.4, liquidity: 2_000_000, pressure24h: null };
+  const svg = movingCardSvg([{ stock: s, signals: listSignals(s) }]);
+  assert.match(svg, /What&#39;s moving today|What's moving today/);
+  assert.match(svg, /-6\.10%/);
+  assert.match(svg, /in the last hour/);
+  assert.match(movingCardSvg([]), /Nothing is moving more than usual/);
+  assert.match(reasonFor(s, listSignals(s)), /-2\.40% in the last hour/);
 });

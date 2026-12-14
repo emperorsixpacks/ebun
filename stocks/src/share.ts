@@ -1,6 +1,7 @@
 import { esc, pct, price, usd, type Maybe } from "./format.js";
 import { changeOver, layout, type Point } from "./chart.js";
 import type { Detail, Stock } from "./data.js";
+import type { Signal } from "./signals.js";
 
 export const CARD_W = 1200, CARD_H = 630;
 const FONT = "Liberation Sans, sans-serif";
@@ -101,5 +102,46 @@ export function listCardSvg(title: string, stocks: Stock[], series: Record<strin
       `<text x="250" y="118" font-size="18" fill="${c.soft}">PRICE</text><text x="520" y="118" font-size="18" fill="${c.soft}">7 DAYS</text><text x="760" y="118" font-size="18" fill="${c.soft}">THE WEEK</text>` +
       (rows.length ? body : `<text x="60" y="200" font-size="28" fill="${c.soft}">Nothing to show right now</text>`),
     theme,
+  );
+}
+
+/** One short phrase for why a stock is on the "what's moving" card, from the strongest thing the data says about it. */
+export function reasonFor(s: Stock, signals: Signal[]): string {
+  const has = (k: Signal["kind"]) => signals.some((x) => x.kind === k);
+  const p = s.pressure24h;
+  if (has("hour") && s.change1h !== null) return `${pct(s.change1h)} in the last hour`;
+  if (has("divergence") && p) return s.change24h !== null && s.change24h < 0 ? `down, but ${p.buyers} buyers vs ${p.sellers} sellers` : `up, but ${p.sellers} sellers vs ${p.buyers} buyers`;
+  if (has("turnover") && s.volume24h !== null && s.liquidity) return `traded ${(s.volume24h / s.liquidity).toFixed(1)}x its pool today`;
+  if (has("volume")) return "volume well above its usual";
+  if (p && (has("buying") || has("selling"))) return `${p.buys} buys vs ${p.sells} sells today`;
+  if (has("move")) return "a big move in 24 hours";
+  const first = signals[0]?.text ?? "";
+  return first.length > 56 ? `${first.slice(0, 55)}…` : first;
+}
+
+/** "What's moving today": the stocks that tripped a signal, each with its 24h move, why it is listed, and its week as a small chart. */
+export function movingCardSvg(rows: { stock: Stock; signals: Signal[] }[], series: Record<string, Point[]> = {}, theme: Theme = "light", date = new Date()): string {
+  const c = pal(theme);
+  const shown = rows.slice(0, 5);
+  // Fewer rows get more room, so the card never looks half empty.
+  const step = shown.length <= 3 ? 120 : shown.length === 4 ? 100 : 82;
+  const when = date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const body = shown.map(({ stock: s, signals }, i) => {
+    const y = 184 + i * step;
+    const v = s.change24h;
+    return `<line x1="60" y1="${y - 46}" x2="1140" y2="${y - 46}" stroke="${c.line}" stroke-opacity="0.12"/>` +
+      `<text x="60" y="${y}" font-size="38" font-weight="700" fill="${c.ink}">${esc(s.symbol.toUpperCase())}</text>` +
+      `<text x="60" y="${y + 26}" font-size="20" fill="${c.soft}">${esc(reasonFor(s, signals))}</text>` +
+      `<text x="590" y="${y}" font-size="28" fill="${c.ink}">${price(s.price)}</text>` +
+      `<text x="590" y="${y + 26}" font-size="18" fill="${c.soft}">price</text>` +
+      `<text x="790" y="${y}" font-size="40" font-weight="700" fill="${colour(v, theme)}">${pct(v)}</text>` +
+      `<text x="790" y="${y + 26}" font-size="18" fill="${c.soft}">24 hours</text>` +
+      sparkline(series[s.address], 960, y - 30, 180, 44, colour(v, theme));
+  }).join("");
+  return frame(
+    `<text x="60" y="78" font-size="46" font-weight="700" fill="${c.ink}">What's moving today</text>` +
+      `<text x="60" y="112" font-size="22" fill="${c.soft}">${esc(when)} · tokenized stocks on Solana · not financial advice</text>` +
+      (shown.length ? body : `<text x="60" y="230" font-size="32" fill="${c.soft}">Nothing is moving more than usual right now.</text>`),
+          theme,
   );
 }

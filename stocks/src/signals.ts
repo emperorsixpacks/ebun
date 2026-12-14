@@ -19,7 +19,7 @@ export const LIMITS = {
   bigMove1h: 2,
   minTransactions: 100, // buys + sells before buying or selling pressure means anything
   lopsided: 0.62, // share of transactions
-  turnover: 0.5, // 24h volume as a multiple of pool liquidity
+  turnover: 1.5, // 24h volume as a multiple of pool liquidity. Under this is ordinary for thin tokenized-stock pools, so it is not news
   thinLiquidity: 250_000,
   volumeSpike: 2, // today against the average of the six days before
   holdersMove: 2, // percent over 7 days
@@ -82,11 +82,15 @@ export function signalsFor(s: Stock, extra: Parameters<typeof deepSignals>[1] = 
   return [...listSignals(s), ...deepSignals(s, extra)].sort((a, b) => (a.level === b.level ? 0 : a.level === "watch" ? -1 : 1));
 }
 
+/** How much there is to look at: real price moves and price-against-buyers count most, bare turnover least. */
+const strength = (s: Stock, signals: Signal[]) =>
+  signals.filter((x) => x.kind !== "turnover").length * 100 + signals.length * 10 + Math.abs(s.change24h ?? 0) + Math.abs(s.change1h ?? 0) * 2;
+
 /** The stocks with the most to look at right now, most "watch" signals first. Only stocks with at least one are returned. */
 export function whatsMoving(stocks: Stock[], limit = 6): { stock: Stock; signals: Signal[] }[] {
   return stocks
     .map((stock) => ({ stock, signals: listSignals(stock).filter((x) => x.level === "watch") }))
     .filter((x) => x.signals.length)
-    .sort((a, b) => b.signals.length - a.signals.length || (b.stock.volume24h ?? 0) - (a.stock.volume24h ?? 0))
+    .sort((a, b) => strength(b.stock, b.signals) - strength(a.stock, a.signals))
     .slice(0, limit);
 }
