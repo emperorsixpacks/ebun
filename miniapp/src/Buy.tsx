@@ -14,6 +14,7 @@ const bytesToB64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 const units = (raw: string, decimals: number, max = 6) => (Number(raw) / 10 ** decimals).toLocaleString(undefined, { maximumFractionDigits: max });
 const usd = (v: number | null) => (v === null ? "not available" : v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${v.toFixed(2)}`);
 const pct = (v: number | null) => (v === null ? "not available" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`);
+const yn = (v: boolean | null) => (v === null ? "not available" : v ? "yes" : "no");
 const AMOUNTS = [10, 25, 50, 100];
 
 interface Bought { signature?: string; paid: string; got: string; usd: number }
@@ -53,7 +54,13 @@ export function BuyScreen({ symbol }: { symbol: string }) {
         <p className="amount amount--hero">{usd(info.priceUsd)}</p>
         <p className="small soft">24h {pct(info.change24h)} · 7d {pct(info.change7d)} · pool liquidity {usd(info.liquidityUsd)}</p>
         <p>{info.takeaway}</p>
-        <p className="small soft">CoinGecko safety score {info.gtScore === null ? "not available" : `${Math.round(info.gtScore)}/100`}</p>
+        {info.pressureNote && <p className="small">{info.pressureNote}.</p>}
+        <p className="small soft">
+          CoinGecko safety score {info.gtScore === null ? "not available" : `${Math.round(info.gtScore)}/100`}
+          {info.top10Pct !== null && <> · top 10 wallets hold {info.top10Pct.toFixed(0)}%</>}
+          {info.marketCap !== null && <> · market cap {usd(info.marketCap)}</>}
+        </p>
+        <p className="small soft">The issuer can create more of this token: {yn(info.issuer.mintable)}. It can freeze accounts: {yn(info.issuer.freezable)}.</p>
       </Ticket>
 
       {info.blockedReason ? <p role="alert" style={{ color: "var(--signal)", fontWeight: 600 }}>{info.blockedReason}</p>

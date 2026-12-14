@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { PublicKey } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { findStock, type Stock } from "@ebun/stocks";
+import { findStock, pressureSentence, stockProfile, type Pressure, type Stock } from "@ebun/stocks";
 import { db } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./errors.js";
@@ -35,6 +35,13 @@ export interface StockBuyInfo {
   takeaway: string;
   /** CoinGecko's own safety data for the token, shown so the buyer can see what the check found. */
   gtScore: number | null;
+  marketCap: number | null;
+  /** Buying and selling in the main pool over 24 hours, and a sentence saying which dominated. */
+  pressure24h: Pressure | null;
+  pressureNote: string | null;
+  /** Who holds it and who controls it, from CoinGecko's token info. null means CoinGecko doesn't know. */
+  top10Pct: number | null;
+  issuer: { mintable: boolean | null; freezable: boolean | null };
   /** Why this stock can't be bought right now, in plain words. Undefined means it can. */
   blockedReason?: string;
   min: number; max: number;
@@ -59,13 +66,16 @@ export async function acknowledgeBuyNotice(userId: number): Promise<void> {
 export async function stockBuyInfo(symbol: string, userId: number): Promise<StockBuyInfo> {
   const e = env();
   const s = await stockOrThrow(symbol);
-  const safety = await tokenSafety(s.address);
+  const [safety, profile] = await Promise.all([tokenSafety(s.address), stockProfile(s).catch(() => undefined)]);
   const reason = riskReason({ reserveUsd: s.liquidity ?? 0, minReserveUsd: e.MIN_POOL_RESERVE_USD, safety, minGtScore: e.MIN_GT_SCORE });
   return {
     symbol: s.symbol, name: s.name, image: s.image, mint: s.address,
     priceUsd: s.price, change24h: s.change24h, change7d: s.change7d, liquidityUsd: s.liquidity, volume24hUsd: s.volume24h,
     takeaway: s.takeaway,
     gtScore: safety === "unverified" ? null : safety.gtScore,
+    marketCap: s.marketCap,
+    pressure24h: s.pressure24h, pressureNote: pressureSentence(s.pressure24h),
+    top10Pct: profile?.top10Pct ?? null, issuer: { mintable: profile?.mintable ?? null, freezable: profile?.freezable ?? null },
     blockedReason: s.price === null ? "CoinGecko has no price for this stock right now." : reason,
     min: MIN_BUY_USD, max: MAX_BUY_USD,
     acknowledged: await hasAcknowledged(userId),

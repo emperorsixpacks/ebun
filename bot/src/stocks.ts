@@ -1,7 +1,7 @@
 import type { Bot } from "grammy";
 import type { InlineQueryResult } from "grammy/types";
 import { db } from "@ebun/api";
-import { esc, findStock, listStocks, pct, price, recapText, usd, type Stock } from "@ebun/stocks";
+import { esc, findStock, listStocks, pct, pressureSentence, price, recapText, usd, type Stock } from "@ebun/stocks";
 
 /** "nvda" and "nvdax" both mean NVIDIA xStock. */
 async function lookup(raw: string): Promise<Stock | undefined> {
@@ -42,7 +42,7 @@ export function registerStocks(bot: Bot, stocksUrl?: string, webappUrl?: string)
     try {
       const s = await lookup(ctx.match);
       if (!s) return void (await ctx.reply("Which stock? e.g. /stock nvda. See /stocks for the list."));
-      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), `24h volume ${usd(s.volume24h)} · pool liquidity ${usd(s.liquidity)}`, "", esc(s.takeaway), "", "<i>Data from CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, `/s/${s.symbol}`), { parse_mode: "HTML", ...open(`/s/${s.symbol}`, s.symbol, ctx.chat.type === "private" ? s.symbol.toLowerCase() : undefined), ...card(stocksUrl, `/s/${s.symbol}`) });
+      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), `24h volume ${usd(s.volume24h)} · pool liquidity ${usd(s.liquidity)} · market cap ${usd(s.marketCap)}`, ...(pressureSentence(s.pressure24h) ? [esc(`${pressureSentence(s.pressure24h)}.`)] : []), "", esc(s.takeaway), "", "<i>Data from CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, `/s/${s.symbol}`), { parse_mode: "HTML", ...open(`/s/${s.symbol}`, s.symbol, ctx.chat.type === "private" ? s.symbol.toLowerCase() : undefined), ...card(stocksUrl, `/s/${s.symbol}`) });
     } catch { await ctx.reply(unavailable); }
   });
 

@@ -54,7 +54,10 @@ export const fetchTokens = (billRef: string, wallet: string, slotId: number) =>
 export interface StockInfo {
   symbol: string; name: string; image: string | null; mint: string;
   priceUsd: number | null; change24h: number | null; change7d: number | null; liquidityUsd: number | null; volume24hUsd: number | null;
-  takeaway: string; gtScore: number | null; blockedReason?: string;
+  takeaway: string; gtScore: number | null; marketCap: number | null;
+  pressure24h: { buys: number; sells: number; buyers: number; sellers: number } | null; pressureNote: string | null;
+  top10Pct: number | null; issuer: { mintable: boolean | null; freezable: boolean | null };
+  blockedReason?: string;
   min: number; max: number; acknowledged: boolean; notice: string[];
 }
 export interface BuyQuote {

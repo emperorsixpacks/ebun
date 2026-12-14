@@ -55,6 +55,7 @@ console.log("\n== Buy a tokenized stock ==");
 check("buy needs Telegram auth", (await call("/buy/tslax")).status === 401);
 const info = await call("/buy/tslax", { id: 101 });
 check("stock info comes from CoinGecko", info.status === 200 && info.body.priceUsd > 0 && info.body.gtScore > 0 && !info.body.blockedReason, `$${info.body.priceUsd?.toFixed(2)}, safety ${Math.round(info.body.gtScore)}/100, liquidity $${Math.round(info.body.liquidityUsd).toLocaleString()}`);
+check("the buy screen data includes market cap, buying vs selling and issuer controls from CoinGecko", info.body.marketCap > 0 && typeof info.body.pressureNote === "string" && info.body.issuer && "mintable" in info.body.issuer && info.body.top10Pct > 0, `mcap $${Math.round(info.body.marketCap / 1e6)}M, top10 ${info.body.top10Pct?.toFixed(0)}%, mintable ${info.body.issuer?.mintable}, freezable ${info.body.issuer?.freezable}; "${info.body.pressureNote}"`);
 check("notice not yet accepted", info.body.acknowledged === false && info.body.notice.length >= 3);
 check("a quote before accepting the notice is refused (428)", (await call("/buy/tslax/quote", { id: 101, method: "POST", body: { wallet: WALLET, inputMint: USDC, usd: 10 } })).status === 428);
 check("accepting the notice works", (await call("/buy/ack", { id: 101, method: "POST", body: {} })).status === 200 && (await call("/buy/tslax", { id: 101 })).body.acknowledged === true);
