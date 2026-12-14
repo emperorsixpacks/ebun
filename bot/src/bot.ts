@@ -2,6 +2,7 @@ import { Bot, InlineKeyboard, type Context } from "grammy";
 import { billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent } from "./agent.js";
 import { createAnalyst } from "./analyst.js";
+import { planNotifications } from "./notify.js";
 import { loadSession, saveExchange, type Turn } from "./session.js";
 import { db } from "@ebun/api";
 import { findStock } from "@ebun/stocks";
@@ -30,6 +31,37 @@ export function createBot(cfg: BotConfig) {
       reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!, slots) },
     });
     await setBillMessage(bill.ref, sent.chat.id, sent.message_id);
+    if (!inGroup(ctx)) await messagePeople(ctx, bill, slots);
+  }
+
+  /**
+   * In a private chat the bill is for the people the creator named. Message each one the pay link directly.
+   * Telegram only lets a bot write to someone who has started it, so anyone else is listed for the creator to send the link to.
+   */
+  async function messagePeople(ctx: Context, bill: Bill, slots: Awaited<ReturnType<typeof getSlots>>) {
+    const named = slots.filter((x) => x.userId !== null || x.username !== null);
+    if (!named.length) return;
+    const ids = named.map((x) => x.userId).filter((x): x is number => x !== null);
+    const names = named.map((x) => x.username).filter((x): x is string => x !== null);
+    const rows = (await db().query<{ telegram_id: string; username: string | null }>(
+      "select telegram_id, username from users where telegram_id = any($1::bigint[]) or lower(username) = any($2::text[])", [ids, names],
+    )).rows;
+    const plan = planNotifications(named, rows.map((r) => ({ telegramId: Number(r.telegram_id), username: r.username })), ctx.from!.id);
+    const from = ctx.from!.username ? `@${ctx.from!.username}` : ctx.from!.first_name;
+    const done: string[] = [], manual = [...plan.manual];
+    for (const r of plan.reach) {
+      try {
+        await bot.api.sendMessage(r.telegramId, `${from} billed you ${r.amount.toLocaleString()} ${bill.currency}${bill.note ? ` for ${bill.note}` : ""}.\nPay with any Solana token, in one tap:`, {
+          reply_markup: { inline_keyboard: [[{ text: "Pay", url: link(ctx, bill.ref) }]] },
+        });
+        done.push(r.label);
+      } catch { manual.push(r.label); } // they blocked the bot, or the chat is gone
+    }
+    if (!done.length && !manual.length) return;
+    await ctx.reply([
+      done.length ? `Messaged ${done.join(", ")} with their pay link.` : "",
+      manual.length ? `I can't message ${manual.join(", ")}: they haven't started me yet. Send them this link instead:\n${link(ctx, bill.ref)}` : "",
+    ].filter(Boolean).join("\n"));
   }
 
   /** The people @-tagged in a message. Only they get a share, so a group bill never charges everyone by accident. */
