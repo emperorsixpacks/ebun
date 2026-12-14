@@ -7,7 +7,7 @@ services:
     runtime: node
     plan: starter
     region: ohio
-    buildCommand: npm install --include=dev -w api && npm run build -w api
+    buildCommand: npm install --include=dev -w api -w stocks && npm run build -w stocks && npm run build -w api
     preDeployCommand: npm run migrate -w api
     startCommand: npm run start -w api
     healthCheckPath: /health
