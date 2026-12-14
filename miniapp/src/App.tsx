@@ -94,7 +94,9 @@ function BillScreen() {
   const done = paid || bill.youPaid;
   const settled = bill.status === "paid";
   const open = bill.status === "open" && !done && !bill.expired;
-  const paidCount = bill.slots.filter((s) => s.status === "paid" || s.status === "covered").length;
+  // The host's own share is covered, not paid: leave it out of both numbers so "0 of 2 paid" means nobody has paid yet.
+  const payers = bill.slots.filter((s) => s.status !== "covered");
+  const paidCount = payers.filter((s) => s.status === "paid").length;
 
   if (receipt && slot) {
     const when = receipt.at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -124,7 +126,7 @@ function BillScreen() {
         <p className="eyebrow">{bill.recipient.isCreator ? <>Pay <b>{bill.recipient.name}</b></> : <>Requested by <b>{bill.creatorName}</b></>}</p>
         <p className="soft small">{bill.note || "Payment request"}</p>
         {slot ? <Amount value={slot.amount} currency={bill.currency} hero /> : <Amount value={bill.amount} currency={bill.currency} hero />}
-        {split && <p className="small soft">{slot ? `Your share of ${bill.amount.toLocaleString()} ${bill.currency}. ` : ""}{paidCount} of {bill.slots.length} paid.</p>}
+        {split && <p className="small soft">{slot ? `Your share of ${bill.amount.toLocaleString()} ${bill.currency}. ` : ""}{paidCount} of {payers.length} paid.</p>}
         {(done || settled || bill.status === "cancelled") && <p><Badge kind={done || settled ? "paid" : "blocked"}>{settled ? "All paid" : done ? "You've paid your share" : "Cancelled"}</Badge></p>}
         {bill.expired && !done && !settled && <p><Badge kind="blocked">Expired</Badge></p>}
       </Ticket>
