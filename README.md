@@ -83,6 +83,14 @@ Not built yet: buying stocks from the bot, the wallet holdings view, and a recap
 | `miniapp/` | Telegram Mini App (Vite, React): bill, token picker, quote, WalletConnect signing, receipt |
 | `stocks/` | Tokenized stocks dashboard, share cards (PNG, GIF, SVG), embeds and recap text (used by the bot too) |
 
+### Weekly video
+
+Every Monday the bot also sends each person a short vertical video of their week, built from CoinGecko data only: the biggest gainer and drop with the price line drawing itself, trading volume against the week before (daily OHLCV candles), holder growth (`holders_chart`), and a roundup of the whole watchlist. A scene is left out when CoinGecko has no number for it, and every caption is written by rules from the fetched numbers.
+
+It is made with [Remotion](https://www.remotion.dev) in `video/` and runs as a GitHub Actions job (`.github/workflows/weekly-video.yml`), not on Render, because rendering needs about 1.1 GB of memory. People with the same watchlist share one render and one upload. Add the repository secrets `DATABASE_URL`, `BOT_TOKEN` and `COINGECKO_API_KEY`, then run the workflow by hand (Actions, Weekly video, Run workflow) with `dry_run` to see the videos without sending, or `only_user` to send one to yourself. `/recap off` stops both the text recap and the video.
+
+To make one locally: `cd video && CHROME_PATH=$(which google-chrome) npx tsx --env-file=../.env src/make.ts week.mp4 nvdax tslax`. A voice-over is supported through Groq text-to-speech (`VIDEO_VOICE=1`) but is off until the account accepts the model's terms.
+
 ## Setup
 Needs Node 22+, a Postgres database (Neon works), and keys for CoinGecko, Groq, Jupiter, Telegram (BotFather) and a Reown project.
 

@@ -3,3 +3,4 @@ dist
 .env
 video/.work
 video/*.mp4
+video/out
