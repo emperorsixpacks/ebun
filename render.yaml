@@ -27,7 +27,7 @@ services:
     runtime: node
     plan: starter
     region: ohio
-    buildCommand: npm install --include=dev -w api -w stocks -w bot && npm run build -w api && npm run build -w stocks && npm run build -w bot
+    buildCommand: npm install --include=dev -w api -w stocks -w bot && npm run build -w stocks && npm run build -w api && npm run build -w bot
     startCommand: npm run start -w bot
     autoDeploy: true
     envVars:

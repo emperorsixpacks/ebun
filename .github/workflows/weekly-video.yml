@@ -36,7 +36,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts -w api -w stocks -w video --include-workspace-root
-      - run: npm run build -w api && npm run build -w stocks
+      - run: npm run build -w stocks && npm run build -w api
       - name: Render and send
         run: npx tsx src/weekly.ts
         working-directory: video
