@@ -9,7 +9,7 @@ import { esc, senderHtml } from "./sender.js";
 import { qrPng } from "./qr.js";
 import { loadSession, saveExchange, type Turn } from "./session.js";
 import { db } from "@ebun/api";
-import { findStock } from "@ebun/stocks";
+import { findStock, listStocks, movingCardSvg, priceSeries, toPng, whatsMoving } from "@ebun/stocks";
 import { inlineStocks, registerStocks } from "./stocks.js";
 
 export interface BotConfig { token: string; groqKey: string; groqModel: string; webappUrl?: string; stocksUrl?: string }
@@ -118,7 +118,25 @@ export function createBot(cfg: BotConfig) {
     remember?.(offered.length ? `${res.text}\n[Buttons offered: ${offered.join(", ")}]` : res.text);
     const confirm = kb.inline_keyboard.some((row) => row.length) ? "\n\nTap the button to confirm." : "";
     const foot = res.looked.length ? "\n\nBased on CoinGecko data. Not financial advice." : "";
-    return ctx.reply(res.text + confirm + foot, { reply_markup: kb.inline_keyboard.some((row) => row.length) ? kb : undefined });
+    const body = res.text + confirm + foot;
+    const reply_markup = kb.inline_keyboard.some((row) => row.length) ? kb : undefined;
+    // For "what's moving", send the picture with the answer. A caption holds about 1,000 characters; a longer answer follows as its own message.
+    if (res.looked.includes("market_overview")) {
+      const card = await movingCard().catch((e) => { console.error("moving card failed:", e instanceof Error ? e.message : e); return undefined; });
+      if (card) {
+        if (body.length <= 1000) return ctx.replyWithPhoto(new InputFile(card, "moving.png"), { caption: body, reply_markup });
+        await ctx.replyWithPhoto(new InputFile(card, "moving.png"));
+      }
+    }
+    return ctx.reply(body, { reply_markup });
+  }
+
+  /** The "what's moving today" picture, from the same signals the analyst reads. Nothing when nothing is moving. */
+  async function movingCard(): Promise<Uint8Array | undefined> {
+    const rows = whatsMoving(await listStocks(), 5);
+    if (!rows.length) return undefined;
+    const series = Object.fromEntries(await Promise.all(rows.map(async (r) => [r.stock.address, await priceSeries(r.stock.address, "7d", r.stock.id).catch(() => [])])));
+    return toPng(movingCardSvg(rows, series));
   }
 
   bot.callbackQuery(/^aw:([a-z0-9]{1,20})$/, async (ctx) => {

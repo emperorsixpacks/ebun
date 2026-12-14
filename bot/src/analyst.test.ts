@@ -102,3 +102,10 @@ test("bill talk stays with the bill agent so it can ask for a missing currency; 
   for (const t of ["Bill 2000 for lunch", "bill 15k NGN for lunch", "Ada owes me 5000", "split 60k dinner 4 ways", "2000 naira for suya"]) assert.ok(looksLikeBill(t), t);
   for (const t of ["what's moving today?", "is TSLAX worth a look?", "stop my alerts", "add it to my list", "what about gold?"]) assert.ok(!looksLikeBill(t), t);
 });
+
+import { withoutPhantomButton } from "./analyst.js";
+
+test("a made-up 'tap the button' is removed when no button was offered, and kept when one was", () => {
+  assert.equal(withoutPhantomButton("TSLAX is up 3%. (Tap the button to watch or buy if interested.)", false), "TSLAX is up 3%.");
+  assert.equal(withoutPhantomButton("Worth a look. Tap the button to confirm.", true), "Worth a look. Tap the button to confirm.");
+});

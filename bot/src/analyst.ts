@@ -1,7 +1,7 @@
 import Groq from "groq-sdk";
 import { listPayments } from "@ebun/api";
 import type { Turn } from "./session.js";
-import { categoryStats, dailyCandles, findStock, listStocks, recentTrades, signalsFor, stockProfile, whatsMoving, type Stock } from "@ebun/stocks";
+import { LIMITS, categoryStats, dailyCandles, findStock, listStocks, recentTrades, signalsFor, stockProfile, whatsMoving, type Stock } from "@ebun/stocks";
 
 /**
  * The analyst answers questions about tokenized stocks using only what its tools return, and can PROPOSE a watch or a buy.
@@ -19,6 +19,7 @@ Rules:
 - Describe what the data shows and the trade-offs: moves, who is buying or selling, liquidity, how concentrated the holders are, and what the issuer can do (create more tokens, freeze accounts). Say when liquidity is thin.
 - You may give a view ("worth a look", "I'd be careful") with the reasons from the data. You are not a financial adviser: say that in a few words when you recommend something.
 - To suggest the person follow a stock, call propose_watch; to stop following one, propose_unwatch; to turn price alerts or the weekly recap on or off, propose_setting. To suggest they look at buying, call propose_buy. These only show a button; the person decides. Nothing changes until the person taps. So after a proposal say "tap the button to confirm" and never say a setting was changed, or that you bought, sold, watched or removed anything.
+- For "what's moving", "what happened today" and similar questions, ALWAYS call market_overview first. Then at most five short lines, biggest price moves first, one line each saying what moved and why in plain words. Skip routine trading-volume remarks. A picture of the same list is sent with your answer, so do not recite every number; add one line on what is worth a closer look.
 - If asked to predict a price or whether something will go up, say plainly that you can't predict it, then say what the data shows today.
 - Heavy trading against a pool's size is "heavily traded", not "thin". Say "Tap the button below to add GLDX", never "GLDX is now on your watchlist".
 - Call liquidity "thin" only when the data says so (a thin-liquidity signal, or a pool under $250,000). A pool of a few million dollars is not thin.
@@ -36,7 +37,7 @@ export const TOOLS: Groq.Chat.Completions.ChatCompletionTool[] = [
   fn("list_stocks", "Rank the tokenized stocks by a measure. Use for questions like biggest movers, most traded, deepest liquidity.", {
     sort_by: { type: "string", enum: ["change24h", "change7d", "volume24h", "liquidity", "marketCap"] },
     direction: { type: "string", enum: ["desc", "asc"], description: "desc = highest first" },
-    min_liquidity_usd: { type: "number", description: "Skip stocks with less pool liquidity than this" },
+    min_liquidity_usd: { type: "number", description: "Skip stocks with less pool liquidity than this. Defaults to $250,000, because smaller pools give wild percentages from a few trades. Pass 0 only if asked for tiny pools." },
     limit: { type: "integer", minimum: 1, maximum: 15 },
   }, ["sort_by"]),
   fn("stock_detail", "Everything CoinGecko has on one stock: price and moves, volume, liquidity, market cap, buys and sells, holders, safety score, issuer controls, recent trades and signals.", { symbol: { type: "string", description: "Ticker or name, like nvdax or tesla" } }, ["symbol"]),
@@ -110,7 +111,8 @@ export async function runTool(name: string, rawArgs: string, userId: number, dep
     case "list_stocks": {
       const key = String(a.sort_by) as keyof typeof SORTS;
       if (!(key in SORTS)) return { error: `sort_by must be one of ${Object.keys(SORTS).join(", ")}.` };
-      const min = Number(a.min_liquidity_usd) || 0;
+      // Pools under the "thin" line produce wild percentages from a few trades, so they are left out unless the person asks for them (min_liquidity_usd: 0).
+      const min = a.min_liquidity_usd === undefined ? LIMITS.thinLiquidity : Number(a.min_liquidity_usd) || 0;
       const limit = Math.min(15, Math.max(1, Math.trunc(Number(a.limit)) || 8));
       const get = SORTS[key];
       const rows = (await deps.stocks()).filter((s) => get(s) !== null && (s.liquidity ?? 0) >= min);
@@ -165,7 +167,7 @@ export async function analyse(question: string, userId: number, complete: Comple
   for (let step = 0; step < MAX_STEPS; step++) {
     const msg = await complete(messages);
     const calls = msg.tool_calls ?? [];
-    if (!calls.length) return { text: (proposals.length && claimsDone(msg.content ?? "") ? "Tap the button below to confirm." : plain(msg.content?.trim() ?? "")) || "I couldn't find an answer in the data.", proposals, looked };
+    if (!calls.length) return { text: (proposals.length && claimsDone(msg.content ?? "") ? "Tap the button below to confirm." : withoutPhantomButton(plain(msg.content?.trim() ?? ""), proposals.length > 0)) || "I couldn't find an answer in the data.", proposals, looked };
     messages.push({ role: "assistant", content: msg.content ?? "", tool_calls: calls });
     for (const call of calls) {
       let out: unknown;
@@ -179,6 +181,9 @@ export async function analyse(question: string, userId: number, complete: Comple
 }
 
 /** Telegram shows plain text as typed, so remove markdown the model adds anyway. */
+/** The model sometimes says "tap the button" when it offered none. Remove that sentence unless a button really exists. */
+export const withoutPhantomButton = (t: string, hasButtons: boolean): string => (hasButtons ? t : t.replace(/\s*\(?\s*(?:you can )?tap the button[^.)\n]*[.)]*/gi, "").trim());
+
 export const plain = (t: string): string => t.replace(/^\s*[*•]\s+/gm, "- ").replace(/\*\*|__|`|^#{1,6}\s+/gm, "");
 
 export function createAnalyst(apiKey: string, model: string, watched: Deps["watched"]) {
