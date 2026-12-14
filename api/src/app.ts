@@ -6,6 +6,7 @@ import { claimable, getBill, getMembers, getSlots, nameOf, shortAddress, upsertU
 import { coingeckoUsage } from "@ebun/stocks";
 import { AuthError, verifyInitData } from "./auth/telegram.js";
 import { HttpError } from "./errors.js";
+import { usdPerFiat } from "./coingecko.js";
 import { issueQuote } from "./quotes.js";
 import { confirmQuote, submitQuote } from "./payments.js";
 import { listPayableTokens } from "./tokens.js";
@@ -54,11 +55,12 @@ export function createApp(cfg: AppConfig) {
     if (!bill) return c.json({ error: "Bill not found" }, 404);
     const me = c.get("userId");
     const myName = await usernameOf(me);
-    const [slots, members, creatorName] = await Promise.all([getSlots(bill.ref), getMembers(bill.ref), nameOf(bill.creatorId)]);
+    // CoinGecko's rate lets the payer see roughly what the bill is in dollars before they connect anything. Without it the page just leaves that line out.
+    const [slots, members, creatorName, usdPerUnit] = await Promise.all([getSlots(bill.ref), getMembers(bill.ref), nameOf(bill.creatorId), usdPerFiat(bill.currency).catch(() => null)]);
     return c.json({
-      ref: bill.ref, creatorName,
+      ref: bill.ref, creatorName, usdPerUnit,
       // Who gets the money. Usually the creator, but a bill can pay out to any wallet.
-      recipient: bill.paysOther && bill.merchantWallet ? { name: `Wallet ${shortAddress(bill.merchantWallet)}`, address: shortAddress(bill.merchantWallet), isCreator: false } : { name: creatorName, isCreator: true },
+      recipient: bill.paysOther && bill.merchantWallet ? { name: `Wallet ${shortAddress(bill.merchantWallet)}`, address: shortAddress(bill.merchantWallet), isCreator: false } : { name: creatorName, wallet: bill.merchantWallet ? shortAddress(bill.merchantWallet) : undefined, isCreator: true },
       amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status, mode: bill.mode,
       slots: slots.map((s) => ({ id: s.id, label: s.label, amount: s.amount, status: s.status, payerName: s.payerName, mine: s.payerId === me || s.userId === me || (!!s.username && !!myName && s.username === myName.toLowerCase()), claimable: bill.status === "open" && claimable(s, me, myName) })),
       members: members.map((m) => m.name),
