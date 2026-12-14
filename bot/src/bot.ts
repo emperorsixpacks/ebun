@@ -1,5 +1,5 @@
 import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
-import { CURRENCIES, nameOf, billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
+import { CURRENCIES, claimWaiting, nameOf, billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent, looksLikeBill } from "./agent.js";
 import { createAnalyst } from "./analyst.js";
 import { planNotifications } from "./notify.js";
@@ -216,10 +216,26 @@ export function createBot(cfg: BotConfig) {
     return postBill(ctx, result.bill);
   }
 
+  /** Bills waiting for this person, as one message with a Pay button each. They were tagged in a group before the bot knew who they are. */
+  async function showWaiting(ctx: Context, waiting: { ref: string; amount: number; currency: string; note: string; creatorId: number }[]) {
+    if (!waiting.length || !cfg.webappUrl) return;
+    const kb = new InlineKeyboard();
+    const lines: string[] = [];
+    for (const w of waiting.slice(0, 5)) {
+      const from = await nameOf(w.creatorId);
+      lines.push(`${from}: ${w.amount.toLocaleString()} ${w.currency}${w.note ? ` for ${w.note}` : ""}`);
+      kb.webApp(`Pay ${from} ${w.amount.toLocaleString()} ${w.currency}`, `${cfg.webappUrl}/?bill=${w.ref}`).row();
+    }
+    await ctx.reply(`${waiting.length === 1 ? "You have a bill waiting" : `You have ${waiting.length} bills waiting`}, from when you were tagged in a group:\n${lines.join("\n")}`, { reply_markup: kb });
+  }
+
   bot.command("start", async (ctx) => {
     const ref = ctx.match;
+    // Learn who this tagged @username really is, and tie any bills reserved for it to their account.
+    const waiting = await claimWaiting(ctx.from!.id, ctx.from!.username).catch(() => []);
     if (ref === "wallet") return ctx.reply("Send /wallet followed by the Solana address where you want to receive USDC.\nThen type @" + ctx.me.username + " 15000 NGN lunch in any chat to send a bill.");
     if (!ref) {
+      if (waiting.length) await showWaiting(ctx, waiting);
       return ctx.reply("Hi, I'm Ebun. I turn a bill into a link anyone can pay with any Solana token.\n\nSet where you get paid: /wallet <address>\nThen say what you're owed: “bill 15000 NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde”.\nIn any chat, type @" + ctx.me.username + " 15000 NGN lunch to send a bill, no need to add me.");
     }
     // A pay-me code: "to_<their id>". The person scanning says how much; the money goes to the code's owner.
