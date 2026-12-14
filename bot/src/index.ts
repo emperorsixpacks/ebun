@@ -22,6 +22,8 @@ await bot.api.setMyCommands([
   { command: "buy", description: "Buy a tokenized stock" },
   { command: "watch", description: "Follow a stock and get alerts" },
   { command: "unwatch", description: "Stop following a stock" },
+  { command: "payments", description: "Payments you received: /payments bonk, /payments lunch" },
+  { command: "sent", description: "Payments you made" },
   { command: "watchlist", description: "Your followed stocks" },
   { command: "share", description: "Share a card of your stocks" },
   { command: "alerts", description: "Turn stock alerts on or off" },

@@ -1,6 +1,6 @@
 import type { Bot } from "grammy";
 import type { InlineQueryResult } from "grammy/types";
-import { db, refreshCard } from "@ebun/api";
+import { db, describePayment, listPayments, refreshCard } from "@ebun/api";
 import { DAILY_CAP, alertMessage, alertable, dailyCandles, deepSignals, esc, findStock, listSignals, listStocks, pct, pressureSentence, price, recapText, usd, type Stock } from "@ebun/stocks";
 
 /** "nvda" and "nvdax" both mean NVIDIA xStock. */
@@ -71,6 +71,17 @@ export function registerStocks(bot: Bot, stocksUrl?: string, webappUrl?: string)
     const r = await db().query("delete from watchlist where user_id = $1 and symbol = $2", [ctx.from!.id, sym]);
     await ctx.reply(r.rowCount ? `Stopped watching ${sym.toUpperCase()}.` : "That one isn't on your list.");
   });
+
+  /** /payments [word] lists payments received; /sent [word] lists payments made. The word matches the note, the person or the token. */
+  for (const direction of ["received", "sent"] as const) {
+    bot.command(direction === "received" ? "payments" : "sent", async (ctx) => {
+      const search = ctx.match.trim() || undefined;
+      const rows = await listPayments(ctx.from!.id, { direction, search, limit: 10 });
+      if (!rows.length) return void (await ctx.reply(search ? `No ${direction} payments match "${search}".` : direction === "received" ? "No payments yet. When someone pays one of your bills it shows up here." : "You haven't paid anything yet."));
+      const when = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+      await ctx.reply([search ? `${direction === "received" ? "Received" : "Sent"}, matching "${search}":` : direction === "received" ? "Payments you received:" : "Payments you sent:", "", ...rows.map((p) => `${when(p.at)}: ${describePayment(p)}${p.signature ? `\nhttps://solscan.io/tx/${p.signature}` : ""}`)].join("\n\n"), { link_preview_options: { is_disabled: true } });
+    });
+  }
 
   bot.command("watchlist", async (ctx) => {
     try {

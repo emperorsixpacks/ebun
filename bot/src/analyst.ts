@@ -1,4 +1,5 @@
 import Groq from "groq-sdk";
+import { listPayments } from "@ebun/api";
 import type { Turn } from "./session.js";
 import { categoryStats, dailyCandles, findStock, listStocks, recentTrades, signalsFor, stockProfile, whatsMoving, type Stock } from "@ebun/stocks";
 
@@ -12,7 +13,7 @@ export type Proposal =
   | { kind: "setting"; setting: "alerts" | "recap"; value: "on" | "off" };
 export interface AnalystResult { text: string; proposals: Proposal[]; looked: string[] }
 
-const SYSTEM = `You are Ebun's market analyst for tokenized stocks on Solana. Your numbers come from CoinGecko, through your tools.
+const SYSTEM = `You are Ebun's market analyst for tokenized stocks on Solana. Your numbers come from CoinGecko, through your tools. You can also look up this person's payment history (my_payments): who paid them, who they paid, and which token was used. Report only what that tool returns.
 Rules:
 - Answer only from tool results. Call tools before you give any number. If a value is null, say "not available". Never invent or estimate a number, and never state a price target or predict where a price is going.
 - Describe what the data shows and the trade-offs: moves, who is buying or selling, liquidity, how concentrated the holders are, and what the issuer can do (create more tokens, freeze accounts). Say when liquidity is thin.
@@ -39,6 +40,10 @@ export const TOOLS: Groq.Chat.Completions.ChatCompletionTool[] = [
     limit: { type: "integer", minimum: 1, maximum: 15 },
   }, ["sort_by"]),
   fn("stock_detail", "Everything CoinGecko has on one stock: price and moves, volume, liquidity, market cap, buys and sells, holders, safety score, issuer controls, recent trades and signals.", { symbol: { type: "string", description: "Ticker or name, like nvdax or tesla" } }, ["symbol"]),
+  fn("my_payments", "This person's confirmed payments, newest first: who paid, how much, which token was used, and the transaction. Use for questions like who paid me, what did I pay, or payments made with a given token.", {
+    direction: { type: "string", enum: ["received", "sent"], description: "received = bills they made that were paid; sent = bills they paid" },
+    search: { type: "string", description: "Optional word to match the note, the other person or the token symbol" },
+  }),
   fn("my_watchlist", "The stocks this person already watches, with their current numbers."),
   fn("propose_watch", "Suggest following a stock. Shows the person a Watch button; nothing happens until they tap it.", { symbol: { type: "string" } }, ["symbol"]),
   fn("propose_unwatch", "Suggest no longer following a stock. Shows a button; nothing happens until the person taps it.", { symbol: { type: "string" } }, ["symbol"]),
@@ -62,12 +67,18 @@ export interface Deps {
   moving: (all: Stock[]) => unknown;
   categories: () => Promise<unknown>;
   watched: (userId: number) => Promise<string[]>;
+  /** This person's confirmed payments, optionally filtered by a word (note, person or token). */
+  payments: (userId: number, direction: "received" | "sent", search?: string) => Promise<unknown>;
 }
 
 export const liveDeps = (watched: Deps["watched"]): Deps => ({
   stocks: listStocks,
   find: findStock,
   watched,
+  payments: async (userId, direction, search) => (await listPayments(userId, { direction, search, limit: 10 })).map((p) => ({
+    bill: p.note || "Payment request", amount: `${p.amount} ${p.currency}`, from: p.payer, to: p.payee,
+    paidWith: p.token ? (p.tokenAmount !== null && p.token !== "USDC" ? `${p.tokenAmount} ${p.token}` : p.token) : "not recorded", received: `${p.usdc} USDC`, when: p.at.toISOString(), tx: p.signature,
+  })),
   categories: () => categoryStats().catch(() => ({})),
   moving: (all) => whatsMoving(all, 8).map((m) => ({ symbol: m.stock.symbol.toUpperCase(), signals: m.signals.map((x) => x.text) })),
   detail: async (s) => {
@@ -109,6 +120,11 @@ export async function runTool(name: string, rawArgs: string, userId: number, dep
     case "stock_detail": {
       const s = await deps.find(String(a.symbol ?? ""));
       return s ? deps.detail(s) : { error: "No tokenized stock matches that." };
+    }
+    case "my_payments": {
+      const direction = a.direction === "sent" ? "sent" : "received";
+      const payments = await deps.payments(userId, direction, typeof a.search === "string" ? a.search.slice(0, 40) : undefined);
+      return { direction, payments };
     }
     case "my_watchlist": {
       const syms = await deps.watched(userId);

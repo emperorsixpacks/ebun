@@ -9,7 +9,7 @@ const all = [mk("nvdax", { change24h: -6, volume24h: 5000 }), mk("spyx", { chang
 const deps = (watching: string[] = []): Deps => ({
   stocks: async () => all, find: async (q) => all.find((s) => s.symbol === q.toLowerCase()),
   detail: async (s) => ({ symbol: s.symbol.toUpperCase(), top10HoldersPct: null }),
-  moving: () => [], categories: async () => ({}), watched: async () => watching,
+  moving: () => [], categories: async () => ({}), watched: async () => watching, payments: async () => [],
 });
 const call = (id: string, name: string, args: unknown) => ({ id, type: "function" as const, function: { name, arguments: JSON.stringify(args) } });
 const reply = (content: string | null, tool_calls?: ReturnType<typeof call>[]) => ({ role: "assistant" as const, content, tool_calls });
