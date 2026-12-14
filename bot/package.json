@@ -11,13 +11,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ebun/api": "*",
+    "@ebun/stocks": "*",
     "grammy": "^1.48.0",
     "groq-sdk": "^1.6.0",
-    "@ebun/api": "*",
-    "@ebun/stocks": "*"
+    "qrcode": "^1.5.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.6",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

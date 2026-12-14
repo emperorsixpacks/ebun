@@ -1,8 +1,9 @@
-import { Bot, InlineKeyboard, type Context } from "grammy";
+import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
 import { billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent, looksLikeBill } from "./agent.js";
 import { createAnalyst } from "./analyst.js";
 import { planNotifications } from "./notify.js";
+import { qrPng } from "./qr.js";
 import { loadSession, saveExchange, type Turn } from "./session.js";
 import { db } from "@ebun/api";
 import { findStock } from "@ebun/stocks";
@@ -123,6 +124,23 @@ export function createBot(cfg: BotConfig) {
     const [, setting, value] = ctx.match;
     await db().query(`update users set ${setting === "alerts" ? "alerts_off" : "recap_off"} = $2 where telegram_id = $1`, [ctx.from.id, value === "off"]);
     return ctx.answerCallbackQuery({ text: `${setting === "alerts" ? "Alerts" : "The weekly recap"} ${value === "off" ? "off" : "on"}.` });
+  });
+
+  // A QR code for a bill's pay link, to show someone in person. Anyone who can see the card may ask for it: the link is the same one on the card.
+  bot.callbackQuery(/^qr:([\w-]{3,40})$/, async (ctx) => {
+    const bill = await getBill(ctx.match[1]!);
+    if (!bill || bill.status !== "open") return ctx.answerCallbackQuery({ text: "This bill isn't open for payment." });
+    await ctx.answerCallbackQuery();
+    const url = link(ctx, bill.ref);
+    return ctx.replyWithPhoto(new InputFile(await qrPng(url), "pay.png"), {
+      caption: `Scan to pay ${bill.amount.toLocaleString()} ${bill.currency}${bill.note ? ` for ${bill.note}` : ""}\n${url}`,
+    });
+  });
+
+  // A QR code for the bot itself, for someone who wants to bill a person who hasn't met it yet.
+  bot.command("qr", async (ctx) => {
+    const url = `https://t.me/${ctx.me.username}`;
+    return ctx.replyWithPhoto(new InputFile(await qrPng(url), "ebun.png"), { caption: `Scan to open Ebun and pay in any Solana token.\n${url}` });
   });
 
   bot.command("ask", async (ctx) => {

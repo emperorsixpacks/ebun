@@ -47,7 +47,7 @@ export function cardKeyboard(bill: Bill, botUsername: string, slots: Slot[] = []
   if (bill.status === "collecting") {
     return [[{ text: "Join", callback_data: `join:${bill.ref}` }, { text: "Lock & split", callback_data: `lock:${bill.ref}` }]];
   }
-  if (bill.status === "open") return [[reserved(slots) ? { text: "Pay my share", callback_data: `pay:${bill.ref}` } : { text: "Pay my share", url: `https://t.me/${botUsername}?start=${bill.ref}` }]];
+  if (bill.status === "open") return [[reserved(slots) ? { text: "Pay my share", callback_data: `pay:${bill.ref}` } : { text: "Pay my share", url: `https://t.me/${botUsername}?start=${bill.ref}` }], [{ text: "QR code", callback_data: `qr:${bill.ref}` }]];
   return [];
 }
 

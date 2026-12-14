@@ -89,3 +89,10 @@ test("a bill that pays a different wallet says so on the card", () => {
   assert.match(billCard(b, [slot(1), slot(2)]), /Paid out to wallet 9WzD…AWWM/);
   assert.doesNotMatch(billCard(bill(), [slot(1), slot(2)]), /Paid out to/);
 });
+
+test("an open bill has a QR code button under the pay button", () => {
+  const kb = cardKeyboard(bill(), "ebun_bot");
+  assert.equal(kb[1]![0]!.text, "QR code");
+  assert.equal((kb[1]![0] as { callback_data: string }).callback_data, `qr:${bill().ref}`);
+  assert.deepEqual(cardKeyboard(bill({ status: "paid" }), "bot"), [], "none once it's paid");
+});
