@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import { claimable, getBill, getMembers, getSlots, nameOf, shortAddress, upsertUser, usernameOf } from "./bills.js";
+import { claimable, getBill, isExpired, getMembers, getSlots, nameOf, shortAddress, upsertUser, usernameOf } from "./bills.js";
 import { coingeckoUsage } from "@ebun/stocks";
 import { AuthError, verifyInitData } from "./auth/telegram.js";
 import { HttpError } from "./errors.js";
@@ -61,7 +61,7 @@ export function createApp(cfg: AppConfig) {
       ref: bill.ref, creatorName, usdPerUnit,
       // Who gets the money. Usually the creator, but a bill can pay out to any wallet.
       recipient: bill.paysOther && bill.merchantWallet ? { name: `Wallet ${shortAddress(bill.merchantWallet)}`, address: shortAddress(bill.merchantWallet), full: bill.merchantWallet, isCreator: false } : { name: creatorName, wallet: bill.merchantWallet ? shortAddress(bill.merchantWallet) : undefined, full: bill.merchantWallet ?? undefined, isCreator: true },
-      amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status, mode: bill.mode,
+      amount: bill.amount, currency: bill.currency, note: bill.note, status: bill.status, mode: bill.mode, expiresAt: bill.expiresAt, expired: isExpired(bill),
       slots: slots.map((s) => ({ id: s.id, label: s.label, amount: s.amount, status: s.status, payerName: s.payerName, mine: s.payerId === me || s.userId === me || (!!s.username && !!myName && s.username === myName.toLowerCase()), claimable: bill.status === "open" && claimable(s, me, myName) })),
       members: members.map((m) => m.name),
       youPaid: slots.some((s) => s.payerId === me),

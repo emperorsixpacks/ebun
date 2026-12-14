@@ -26,7 +26,16 @@ export interface Bill {
   /** Set instead of chat + message ids when the bill was sent from inline mode. */
   inlineMessageId: string | null;
   createdAt: Date;
+  /** When the Pay button stops working. Null for a split that is still collecting people. */
+  expiresAt: Date | null;
 }
+
+/** How long a bill can be paid after it opens. */
+export const BILL_TTL_MINUTES = 30;
+
+/** True once an unpaid bill has passed its time. A paid or cancelled bill is never "expired". */
+export const isExpired = (bill: Pick<Bill, "status" | "expiresAt">, now = Date.now()) =>
+  bill.status === "open" && bill.expiresAt !== null && bill.expiresAt.getTime() <= now;
 
 /** One amount owed by one person. */
 export interface Slot {
@@ -48,13 +57,13 @@ export interface Member { id: number; name: string }
 
 interface Row {
   ref: string; creator_id: string; amount: string; currency: Currency; note: string;
-  merchant_wallet: string | null; status: BillStatus; mode: BillMode; created_at: Date;
+  merchant_wallet: string | null; status: BillStatus; mode: BillMode; created_at: Date; expires_at: Date | null;
   chat_id: string | null; message_id: string | null; inline_message_id: string | null; pays_other: boolean;
 }
 
 const toBill = (r: Row): Bill => ({
   ref: r.ref, creatorId: Number(r.creator_id), amount: Number(r.amount), currency: r.currency,
-  note: r.note, merchantWallet: r.merchant_wallet, paysOther: r.pays_other, status: r.status, mode: r.mode, createdAt: r.created_at,
+  note: r.note, merchantWallet: r.merchant_wallet, paysOther: r.pays_other, status: r.status, mode: r.mode, createdAt: r.created_at, expiresAt: r.expires_at,
   chatId: r.chat_id === null ? null : Number(r.chat_id), messageId: r.message_id === null ? null : Number(r.message_id), inlineMessageId: r.inline_message_id,
 });
 
@@ -164,9 +173,9 @@ export async function createBill(input: NewBill): Promise<Bill> {
   try {
     await client.query("begin");
     const { rows } = await client.query<Row>(
-      `insert into bills (ref, creator_id, amount, currency, note, merchant_wallet, chat_id, mode, status, inline_message_id, pays_other)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning *`,
-      [ref, input.creatorId, total.toFixed(2), currency, (input.note ?? "").slice(0, 200), wallet, input.chatId ?? null, mode, mode === "join" ? "collecting" : "open", input.inlineMessageId ?? null, paysOther],
+      `insert into bills (ref, creator_id, amount, currency, note, merchant_wallet, chat_id, mode, status, inline_message_id, pays_other, expires_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, case when $9 = 'open' then now() + ($12 || ' minutes')::interval end) returning *`,
+      [ref, input.creatorId, total.toFixed(2), currency, (input.note ?? "").slice(0, 200), wallet, input.chatId ?? null, mode, mode === "join" ? "collecting" : "open", input.inlineMessageId ?? null, paysOther, String(BILL_TTL_MINUTES)],
     );
     for (const t of targets) if (t.userId) {
       await client.query("insert into users (telegram_id, first_name) values ($1, $2) on conflict (telegram_id) do nothing", [t.userId, t.name]);
@@ -238,6 +247,7 @@ export async function pickSlot(ref: string, payerId: number, slotId?: number): P
   const bill = await getBill(ref);
   if (!bill) throw new HttpError(404, "Bill not found.");
   if (bill.status === "collecting") throw new HttpError(409, "The host hasn't locked the split yet.");
+  if (isExpired(bill)) throw new HttpError(410, "This bill has expired. Ask for a new one.");
   if (bill.status !== "open") throw new HttpError(409, "This bill is already settled.");
   const slots = await getSlots(ref);
   if (slots.some((s) => s.payerId === payerId)) throw new HttpError(409, "You've already paid your share of this bill.");
@@ -299,7 +309,7 @@ export async function lockBill(ref: string, userId: number): Promise<Bill> {
         "insert into bill_slots (bill_ref, position, label, amount, user_id, status) values ($1, $2, $3, $4, $5, $6)",
         [ref, i + 1, m.first_name || m.username || "Someone", each.toFixed(2), m.user_id, host ? "covered" : "open"]);
     }
-    const out = await client.query<Row>("update bills set status = 'open' where ref = $1 returning *", [ref]);
+    const out = await client.query<Row>("update bills set status = 'open', expires_at = now() + ($2 || ' minutes')::interval where ref = $1 returning *", [ref, String(BILL_TTL_MINUTES)]);
     await client.query("commit");
     return toBill(out.rows[0]!);
   } catch (e) {

@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { billCard, cardKeyboard, reserved } from "./card.js";
-import { claimable, shareOf, type Bill, type Slot } from "./bills.js";
+import { claimable, isExpired, shareOf, type Bill, type Slot } from "./bills.js";
 
 const bill = (o: Partial<Bill> = {}): Bill => ({
   ref: "r", creatorId: 1, amount: 60000, currency: "NGN", note: "Dinner", merchantWallet: "w", paysOther: false, status: "open", mode: "equal",
-  chatId: null, messageId: null, inlineMessageId: null, createdAt: new Date(), ...o,
+  chatId: null, messageId: null, inlineMessageId: null, createdAt: new Date(), expiresAt: null, ...o,
 });
 const slot = (position: number, o: Partial<Slot> = {}): Slot => ({
   id: position, billRef: "r", position, label: "", amount: 15000, userId: null, username: null, status: "open", payerId: null, payerName: null, claimedAt: null, ...o,
@@ -111,4 +111,16 @@ test("a bill with one payer says Pay; a split says Pay my share", () => {
   assert.equal(cardKeyboard(bill(), "bot", one)[0]![0]!.text, "Pay");
   assert.equal(cardKeyboard(bill({ chatId: 5 }), "bot", one, "https://app.example")[0]![0]!.text, "Pay");
   assert.equal(cardKeyboard(bill(), "bot", several)[0]![0]!.text, "Pay my share");
+});
+
+test("an expired bill says so and has no buttons; a live one says how long it is good for", () => {
+  const past = bill({ expiresAt: new Date(Date.now() - 1000) });
+  assert.match(billCard(past, [slot(1)]), /Expired/);
+  assert.deepEqual(cardKeyboard(past, "bot", [slot(1)]), []);
+  const live = bill({ expiresAt: new Date(Date.now() + 60_000) });
+  assert.match(billCard(live, [slot(1)]), /Good for 30 minutes/);
+  assert.equal(cardKeyboard(live, "bot", [slot(1)])[0]![0]!.text, "Pay");
+  // Paid bills are never "expired", whatever their timestamp says.
+  assert.equal(isExpired({ status: "paid", expiresAt: new Date(0) }), false);
+  assert.equal(isExpired({ status: "open", expiresAt: null }), false);
 });

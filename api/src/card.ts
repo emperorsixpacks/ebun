@@ -1,4 +1,4 @@
-import { getBill, getMembers, getSlots, shortAddress, type Bill, type Member, type Slot } from "./bills.js";
+import { BILL_TTL_MINUTES, getBill, isExpired, getMembers, getSlots, shortAddress, type Bill, type Member, type Slot } from "./bills.js";
 import { env } from "./env.js";
 
 const n = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -16,11 +16,11 @@ export function billCard(bill: Bill, slots: Slot[], members: Member[] = []): str
     return `${title}\n${total}, split between whoever joins\nIn (${members.length}): ${who}\n\nTap Join to be part of it. ${"The host taps Lock & split when everyone is in."}`;
   }
 
-  const finished = bill.status === "paid" ? "\n✅ All paid, thank you." : bill.status === "cancelled" ? "\nCancelled" : "";
+  const finished = bill.status === "paid" ? "\n✅ All paid, thank you." : bill.status === "cancelled" ? "\nCancelled" : isExpired(bill) ? "\n⌛ Expired. Ask for a new one." : "";
   if (slots.length <= 1) {
     // A bill reserved for one tagged person says who it is for.
     const who = slots[0]?.label && slots[0].status !== "covered" ? `\nFor ${slots[0].label}` : "";
-    return `${title}\n${total}${who}${finished || "\nWaiting for payment"}`;
+    return `${title}\n${total}${who}${finished || `\nWaiting for payment. Good for ${BILL_TTL_MINUTES} minutes.`}`;
   }
 
   const paid = slots.filter(done).length;
@@ -47,7 +47,7 @@ export function cardKeyboard(bill: Bill, botUsername: string, slots: Slot[] = []
   if (bill.status === "collecting") {
     return [[{ text: "Join", callback_data: `join:${bill.ref}` }, { text: "Lock & split", callback_data: `lock:${bill.ref}` }]];
   }
-  if (bill.status === "open") {
+  if (bill.status === "open" && !isExpired(bill)) {
     // In a private chat the Pay button opens the app directly, with no detour through /start. Telegram allows that only in private chats.
     const privateChat = bill.chatId !== null && bill.chatId > 0 && !bill.inlineMessageId;
     // "My share" only makes sense when the bill is split between several people.
