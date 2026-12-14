@@ -117,7 +117,7 @@ export interface NewBill {
   collect?: boolean;
   /** Charge only these tagged people, an equal share each. Nobody else can pay. */
   targets?: Target[];
-  /** The host is one of the people splitting, so their own share counts as already paid. */
+  /** The host is one of the people splitting. If the money comes to them their own share counts as already paid; if it goes to another wallet they pay it like everyone else. */
   creatorIn?: boolean;
 }
 
@@ -129,11 +129,14 @@ export async function createBill(input: NewBill): Promise<Bill> {
 
   const user = (await db().query<{ payout_wallet: string | null; first_name: string | null; username: string | null }>(
     "select payout_wallet, first_name, username from users where telegram_id = $1", [input.creatorId])).rows[0];
-  let wallet = user?.payout_wallet ?? null;
-  const paysOther = !!input.payTo;
+  const own = user?.payout_wallet ?? null;
+  let wallet = own;
+  // True only when the money really goes to someone else's wallet. Naming your own address changes nothing.
+  let paysOther = false;
   if (input.payTo) {
     try { new PublicKey(input.payTo.trim()); } catch { throw new Error("That wallet address isn't a valid Solana address."); }
     wallet = input.payTo.trim();
+    paysOther = wallet !== own;
   }
   if (!wallet) throw new Error("Set where you get paid first: send /wallet followed by your Solana address, or say which wallet to pay, e.g. “to 9WzD…”.");
   const hostName = user?.first_name || user?.username || "Host";
@@ -154,7 +157,8 @@ export async function createBill(input: NewBill): Promise<Bill> {
       // A name that matches a tagged person, or is written as @username, reserves the share for them.
       const hit = targets.find((t) => (t.username && handle(name) === handle(t.username)) || name.toLowerCase() === t.name.toLowerCase());
       const username = hit?.username ? handle(hit.username) : name.startsWith("@") && !hit ? handle(name) : undefined;
-      return { label: name, amount: Math.round(x.amount * 100) / 100, covered: !!x.mine, userId: hit?.userId, username };
+      // When the money goes to another wallet the host's own share is a real payment, kept for them alone.
+      return { label: name, amount: Math.round(x.amount * 100) / 100, covered: !!x.mine && !paysOther, userId: x.mine && paysOther ? input.creatorId : hit?.userId, username };
     });
     total = Math.round(slots.reduce((s, x) => s + x.amount, 0) * 100) / 100;
     if (slots.every((x) => x.covered)) throw new Error("Someone other than you has to pay.");
@@ -165,8 +169,8 @@ export async function createBill(input: NewBill): Promise<Bill> {
       // Tagged people: an equal share each, plus the host's own covered share if they're in.
       const people = targets.length + (input.creatorIn ? 1 : 0);
       if (people > 50) throw new Error("You can tag up to 50 people.");
-      const { other, host } = splitAmounts(total, people, !!input.creatorIn);
-      if (input.creatorIn) slots.push({ label: hostName, amount: host, covered: true });
+      const { other, host } = splitAmounts(total, people, !!input.creatorIn && !paysOther);
+      if (input.creatorIn) slots.push({ label: hostName, amount: host, covered: !paysOther, userId: paysOther ? input.creatorId : undefined });
       for (const t of targets) slots.push({ label: t.name.slice(0, 40), amount: other, covered: false, userId: t.userId, username: t.username ? handle(t.username) : undefined });
     } else if (input.collect) {
       mode = "join";
@@ -174,8 +178,11 @@ export async function createBill(input: NewBill): Promise<Bill> {
       const n = input.shares ?? 1;
       if (!Number.isInteger(n) || n < 1 || n > 50) throw new Error("A bill can be split between 1 and 50 people.");
       if (input.creatorIn && n < 2) throw new Error("To cover your own share, split between at least 2 people.");
-      const { other, host } = splitAmounts(total, n, !!input.creatorIn);
-      slots = Array.from({ length: n }, (_, i) => ({ label: input.creatorIn && i === 0 ? hostName : "", amount: input.creatorIn && i === 0 ? host : other, covered: !!input.creatorIn && i === 0 }));
+      const { other, host } = splitAmounts(total, n, !!input.creatorIn && !paysOther);
+      slots = Array.from({ length: n }, (_, i) => {
+        const isHost = !!input.creatorIn && i === 0;
+        return { label: isHost ? hostName : "", amount: isHost ? host : other, covered: isHost && !paysOther, userId: isHost && paysOther ? input.creatorId : undefined };
+      });
     }
   }
 
@@ -314,12 +321,13 @@ export async function lockBill(ref: string, userId: number): Promise<Bill> {
     const others = members.filter((m) => Number(m.user_id) !== userId).length;
     if (others < 1) throw new Error("Nobody has joined yet. Ask people to tap Join.");
     const hostIn = members.some((m) => Number(m.user_id) === userId);
-    const { other, host: hostShare } = splitAmounts(Number(b.amount), members.length, hostIn);
+    // If the money goes to another wallet the host pays too, so nothing is "covered".
+    const { other, host: hostShare } = splitAmounts(Number(b.amount), members.length, hostIn && !b.pays_other);
     for (const [i, m] of members.entries()) {
       const host = Number(m.user_id) === userId;
       await client.query(
         "insert into bill_slots (bill_ref, position, label, amount, user_id, status) values ($1, $2, $3, $4, $5, $6)",
-        [ref, i + 1, m.first_name || m.username || "Someone", (host ? hostShare : other).toFixed(2), m.user_id, host ? "covered" : "open"]);
+        [ref, i + 1, m.first_name || m.username || "Someone", (host ? hostShare : other).toFixed(2), m.user_id, host && !b.pays_other ? "covered" : "open"]);
     }
     const out = await client.query<Row>("update bills set status = 'open', expires_at = now() + ($2 || ' minutes')::interval where ref = $1 returning *", [ref, String(BILL_TTL_MINUTES)]);
     await client.query("commit");
