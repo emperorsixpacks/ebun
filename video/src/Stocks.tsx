@@ -41,7 +41,7 @@ const Title: React.FC = () => {
 
 const MovingScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg }}>
-    <Heading big="Ask what's moving. Get a picture." small="Only pools deep enough to trust, ranked by real price moves." at={170} />
+    <Heading big="Ask what's moving. Get a picture." small="Only pools deep enough to trust, ranked by real price moves." at={24} />
     <Phone title="Ebun" subtitle="bot">
       <Bubble who="me" start={6}><Typed text="what's moving today?" start={10} /></Bubble>
       <Bubble who="bot" start={50} photo="stocks/moving.png" size={13.5}><Rich html={MOVING} /></Bubble>
@@ -51,10 +51,10 @@ const MovingScene: React.FC = () => (
 );
 
 /** A real screenshot of the live stock page in a window, panned down to the charts. */
-const Window: React.FC<{ src: string; height: number; to: number; seconds: number }> = ({ src, height, to, seconds }) => {
+const Window: React.FC<{ src: string; width: number; height: number; to: number; seconds: number }> = ({ src, width, height, to, seconds }) => {
   const f = useCurrentFrame();
   const k = ease(Math.min(1, Math.max(0, (f - 14) / (seconds * 30 - 28))));
-  const scale = 600 / 1280;
+  const scale = 600 / width;
   return (
     <div style={{ position: "absolute", right: 70, top: 50, width: 600, height: 620, borderRadius: 18, overflow: "hidden", background: "#E1E7DD", boxShadow: "0 30px 80px rgba(0,0,0,0.5)" }}>
       <Img src={staticFile(src)} style={{ width: 600, height: height * scale, transform: `translateY(${-to * scale * k}px)` }} />
@@ -63,7 +63,7 @@ const Window: React.FC<{ src: string; height: number; to: number; seconds: numbe
 };
 
 const HISTORY: [string, string][] = [
-  ["Daily candles", "draw the week's chart and show if trading is rising or fading"],
+  ["Up to 90 days of daily candles", "draw the chart and show if trading is rising or fading"],
   ["Holder counts over time", "show whether people are joining or leaving"],
   ["The longer market chart", "fills the gaps, so fewer stocks say “not available”"],
 ];
@@ -71,8 +71,8 @@ const HistoryScene: React.FC = () => {
   const head = useIn(4, 14);
   return (
     <AbsoluteFill style={{ background: C.bg }}>
-      <div style={{ position: "absolute", left: 72, top: 0, bottom: 0, width: 560, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        <div style={{ color: C.paper, fontSize: 54, fontWeight: 700, lineHeight: 1.08, opacity: head, transform: `translateY(${(1 - head) * 22}px)` }}>History, not just today's price</div>
+      <div style={{ position: "absolute", left: 72, top: 0, bottom: 0, width: 500, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+        <div style={{ color: C.paper, fontSize: 50, fontWeight: 700, lineHeight: 1.08, opacity: head, transform: `translateY(${(1 - head) * 22}px)` }}>History, not just today's price</div>
         {HISTORY.map(([big, rest], i) => {
           const k = useIn(34 + i * 50, 14);
           return (
@@ -83,15 +83,15 @@ const HistoryScene: React.FC = () => {
           );
         })}
       </div>
-      <Window src="update/stock.png" height={2900} to={760} seconds={10} />
-      <DemoTag>A live stock page on the Ebun Stocks site, from CoinGecko's onchain history.</DemoTag>
+      <Window src="stocks/page.png" width={700} height={1500} to={90} seconds={10} />
+      <DemoTag>The 90-day view of a live stock page, from CoinGecko's onchain history.</DemoTag>
     </AbsoluteFill>
   );
 };
 
 const AnalystScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg }}>
-    <Heading big="An analyst that shows its sources" small="It reads CoinGecko through tools, says the risks plainly, and never decides for you." at={150} />
+    <Heading big="An analyst that shows its sources" small="It reads CoinGecko through tools, says the risks plainly, and never decides for you." at={24} />
     <Phone title="Ebun" subtitle="bot">
       <Bubble who="me" start={6}><Typed text="is TSLAX worth a look? be honest about the risks" start={10} /></Bubble>
       <Bubble who="bot" start={62} size={14.5}><Rich html={RISKS} /></Bubble>
@@ -102,7 +102,7 @@ const AnalystScene: React.FC = () => (
 
 const RefuseScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg }}>
-    <Heading big="It won't predict prices" small="Ask for a forecast and it says so, then shows what the data says today." at={90} />
+    <Heading big="It won't predict prices" small="Ask for a forecast and it says so, then shows what the data says today." at={24} />
     <Phone title="Ebun" subtitle="bot">
       <Bubble who="me" start={6}><Typed text="will NVDAX hit $200 next week?" start={10} /></Bubble>
       <Bubble who="bot" start={50} size={15}><Rich html={REFUSE} /></Bubble>
