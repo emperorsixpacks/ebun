@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initialInAmount, merchantUsdcDelta, nextInAmount, usdcRequired, withinTolerance, shortfall } from "./pricing.js";
+import { initialInAmount, merchantUsdcDelta, nextInAmount, usdcRequired, withinTolerance, shortfall, buyCeiling, priceGap } from "./pricing.js";
 
 test("usdcRequired rounds up to the micro-USDC", () => {
   // 15,000 NGN at 0.00065 USD each, USDC = $1 -> 9.75 USDC
@@ -47,7 +47,7 @@ test("shortfall: how much less than CoinGecko's price a swap gives", () => {
   assert.equal(shortfall(100, 400_000, 6, 250), 0);
   // The same $100 gets 0.388 tokens: 3% short.
   assert.ok(Math.abs(shortfall(100, 388_000, 6, 250) - 0.03) < 1e-9);
-  // Getting more than the market price is a negative shortfall, never a refusal.
+  // Getting more than the market price is a negative shortfall, buyCeiling, priceGap, never a refusal.
   assert.ok(shortfall(100, 410_000, 6, 250) < 0);
   assert.throws(() => shortfall(100, 1, 6, 0), /Prices are unavailable/);
   assert.throws(() => shortfall(0, 1, 6, 1), /Prices are unavailable/);
@@ -61,4 +61,17 @@ test("the balance-delta check works for any token, so it can confirm a stock pur
   };
   assert.equal(merchantUsdcDelta(meta, "buyer", stock), 400_000n);
   assert.equal(merchantUsdcDelta(meta, "buyer", "OtherMint"), 0n);
+});
+
+test("one purchase is capped at 1% of the pool's liquidity from CoinGecko, never above the fixed cap", () => {
+  assert.equal(buyCeiling(500, 2_000_000), 500, "a deep pool leaves the fixed cap");
+  assert.equal(buyCeiling(500, 30_000), 300, "a $30K pool allows $300");
+  assert.equal(buyCeiling(500, 400), 4);
+  assert.equal(buyCeiling(500, null), 500, "unknown liquidity keeps the fixed cap (the risk check already blocks thin pools)");
+});
+
+test("CoinGecko's coin price and pool price must agree", () => {
+  assert.ok(Math.abs(priceGap(352.99, 352.1) - 0.0025) < 0.0001);
+  assert.ok(priceGap(100, 95) > 0.02, "a 5% gap is over the limit");
+  assert.throws(() => priceGap(0, 100), /unavailable/);
 });

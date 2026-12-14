@@ -48,3 +48,18 @@ export function shortfall(spentUsd: number, outUnits: number, outDecimals: numbe
   if (!(spentUsd > 0 && outPriceUsd > 0)) throw new HttpError(502, "Prices are unavailable right now. Try again shortly.");
   return 1 - ((outUnits / 10 ** outDecimals) * outPriceUsd) / spentUsd;
 }
+
+/** The most one purchase may be: the fixed cap, or 1% of the stock's pool liquidity from CoinGecko if that is smaller, so one buyer can't be the pool. */
+export function buyCeiling(maxUsd: number, liquidityUsd: number | null): number {
+  if (liquidityUsd === null || !(liquidityUsd > 0)) return maxUsd;
+  return Math.min(maxUsd, Math.floor(liquidityUsd * 0.01));
+}
+
+/**
+ * How far apart two CoinGecko prices for the same token are, as a fraction of the first.
+ * The coin price and the onchain pool price come from different CoinGecko endpoints; if they disagree a lot, one is stale or the pool is off-market.
+ */
+export function priceGap(a: number, b: number): number {
+  if (!(a > 0 && b > 0)) throw new HttpError(502, "Prices are unavailable right now. Try again shortly.");
+  return Math.abs(a - b) / a;
+}

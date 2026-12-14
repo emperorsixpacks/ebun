@@ -57,6 +57,20 @@ CoinGecko data is what makes pay-with-any-token possible, and it is shown (with 
 
 Every request is counted by endpoint and listed with live numbers on the public page `/coingecko` of the stocks service (https://ebun-stocks.onrender.com/coingecko). Responses are cached, and if CoinGecko fails the last good copy is served for stock data. Payment quotes always use a fresh price and never a stale one. If a value is missing the UI says "not available", never a guess. Pages and images carry the text "Data from CoinGecko".
 
+### Where CoinGecko decides, not just displays
+
+Showing numbers is the easy part. These are the places where a CoinGecko number changes what the product does:
+
+| Decision | CoinGecko number | Rule |
+|---|---|---|
+| Which tokens can pay, and which are blocked | pool liquidity, safety score, honeypot flag | A token under the liquidity floor, under the score floor or flagged as a honeypot is blocked, with the reason shown |
+| Whether a purchase quote is created | coin price and onchain pool price | The two CoinGecko prices for a stock must agree within 2%, or no quote is made |
+| Whether the swap route is fair | coin price | The route must give within 3% of what CoinGecko's price implies |
+| How much of a stock you can buy at once | pool liquidity | At most 1% of the pool (and at most $500), so a purchase is never a large part of it |
+| Which stocks are "moving" | 24h and 1h change, buys and sells, buyers and sellers, volume against pool liquidity, daily volume history | Fixed rules in `stocks/src/signals.ts`, each with its threshold written down in one place and a test. A signal describes what happened and never predicts |
+| Who gets a message | the same signals | The bot checks watched stocks every 15 minutes and sends the "watch" signals: once per kind of signal per stock per day, at most 6 a day, `/alerts off` to stop |
+| What the weekly video says | daily candles, holders | Rules write each scene from the numbers, nothing else |
+
 ## How Solana is used
 - **Holdings:** token accounts are read straight from the chain for both the Token and Token-2022 programs, so the picker only offers what the wallet actually holds.
 - **One-transaction swap and pay:** the route comes from Jupiter Swap V2 (`/build`, exact-in). The server builds the final transaction so the swap output goes to the recipient's USDC account, adds a memo `ebun:<quote id>`, and **simulates** it before the payer sees it.

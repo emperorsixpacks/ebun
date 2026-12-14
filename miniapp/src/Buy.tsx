@@ -85,7 +85,9 @@ function BuyPanel({ info, onBought }: { info: StockInfo; onBought: (b: Bought) =
   const { open } = useAppKit();
   const { address, isConnected } = useAppKitAccount();
   const { walletProvider } = useAppKitProvider<Signer>("solana");
-  const [amount, setAmount] = useState(AMOUNTS[1]!);
+  // Only offer amounts within what this stock's pool can take (the API caps one purchase at 1% of CoinGecko's pool liquidity).
+  const amounts = AMOUNTS.filter((a) => a >= info.min && a <= info.max);
+  const [amount, setAmount] = useState(amounts[1] ?? amounts[0] ?? info.min);
   const [tokens, setTokens] = useState<PayableToken[]>();
   const [mint, setMint] = useState<string>();
   const [quote, setQuote] = useState<BuyQuote>();
@@ -162,10 +164,11 @@ function BuyPanel({ info, onBought }: { info: StockInfo; onBought: (b: Bought) =
     <>
       <h2>How much?</h2>
       <div role="group" aria-label="Amount in US dollars" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {AMOUNTS.map((a) => (
+        {amounts.map((a) => (
           <Button key={a} variant={a === amount ? "primary" : "quiet"} disabled={busy} onClick={() => setAmount(a)}>${a}</Button>
         ))}
       </div>
+      {info.max < 100 && <p className="small soft">The most you can buy at once is ${info.max}, about 1% of what this stock's pool holds.</p>}
 
       {!isConnected ? (
         <div className="dock">

@@ -8,7 +8,7 @@ import { HttpError } from "./errors.js";
 import { tokenInfo, tokenSafety } from "./coingecko.js";
 import { jupBuild } from "./jupiter.js";
 import { notifyTelegram } from "./notify.js";
-import { merchantUsdcDelta as balanceDelta, shortfall } from "./pricing.js";
+import { buyCeiling, merchantUsdcDelta as balanceDelta, priceGap, shortfall } from "./pricing.js";
 import { sizeComputeBudget } from "./quotes.js";
 import { riskReason } from "./risk.js";
 import { connection, parsePublicKey } from "./solana.js";
@@ -19,6 +19,8 @@ import { verifySignedTx } from "./verify.js";
 export const MIN_BUY_USD = 5;
 export const MAX_BUY_USD = 500;
 /** The most a swap may fall short of CoinGecko's price before we refuse to quote it. */
+/** The two CoinGecko prices for a stock (coin price, onchain pool price) may differ by this much before we stop. */
+export const MAX_PRICE_GAP = 0.02;
 export const MAX_SHORTFALL = 0.03;
 
 /** Shown before anyone's first purchase. The API refuses quotes until it is accepted. */
@@ -77,7 +79,7 @@ export async function stockBuyInfo(symbol: string, userId: number): Promise<Stoc
     pressure24h: s.pressure24h, pressureNote: pressureSentence(s.pressure24h),
     top10Pct: profile?.top10Pct ?? null, issuer: { mintable: profile?.mintable ?? null, freezable: profile?.freezable ?? null },
     blockedReason: s.price === null ? "CoinGecko has no price for this stock right now." : reason,
-    min: MIN_BUY_USD, max: MAX_BUY_USD,
+    min: MIN_BUY_USD, max: buyCeiling(MAX_BUY_USD, s.liquidity),
     acknowledged: await hasAcknowledged(userId),
     notice: BUY_NOTICE,
   };
@@ -86,7 +88,8 @@ export async function stockBuyInfo(symbol: string, userId: number): Promise<Stoc
 /** The wallet's tokens that could pay for `usd` of this stock, checked against CoinGecko for liquidity and safety. */
 export async function buyTokens(a: { symbol: string; wallet: string; usd: number }): Promise<PayableToken[]> {
   const s = await stockOrThrow(a.symbol);
-  if (!(a.usd >= MIN_BUY_USD && a.usd <= MAX_BUY_USD)) throw new HttpError(400, `Buy between $${MIN_BUY_USD} and $${MAX_BUY_USD} at a time.`);
+  const max = buyCeiling(MAX_BUY_USD, s.liquidity);
+  if (!(a.usd >= MIN_BUY_USD && a.usd <= max)) throw new HttpError(400, `Buy between $${MIN_BUY_USD} and $${max} at a time.`);
   return rankTokens({ wallet: a.wallet, requiredUsd: a.usd, headroom: 1, marginBps: 0, exclude: { mint: s.address, reason: `That is the stock you're buying.` } });
 }
 
@@ -119,10 +122,12 @@ async function mintFacts(mint: PublicKey): Promise<{ programId: PublicKey; decim
 export async function issueBuyQuote(a: { userId: number; wallet: string; symbol: string; usd: number; inputMint: string }): Promise<BuyQuote> {
   const e = env();
   if (!(await hasAcknowledged(a.userId))) throw new HttpError(428, "Please read and accept the notice about tokenized stocks first.");
-  if (!(a.usd >= MIN_BUY_USD && a.usd <= MAX_BUY_USD)) throw new HttpError(400, `Buy between $${MIN_BUY_USD} and $${MAX_BUY_USD} at a time.`);
   const payer = parsePublicKey(a.wallet, "wallet");
   const inMint = parsePublicKey(a.inputMint, "token");
   const stock = await stockOrThrow(a.symbol);
+  // At most 1% of what CoinGecko says the pool holds, so a purchase can't be a big part of the pool.
+  const max = buyCeiling(MAX_BUY_USD, stock.liquidity);
+  if (!(a.usd >= MIN_BUY_USD && a.usd <= max)) throw new HttpError(400, `Buy between $${MIN_BUY_USD} and $${max} at a time.`);
   const stockMint = new PublicKey(stock.address);
   if (inMint.equals(stockMint)) throw new HttpError(422, "That is the stock you're buying. Pay with a different token.");
 
@@ -131,6 +136,11 @@ export async function issueBuyQuote(a: { userId: number; wallet: string; symbol:
   const stockInfo = info[stockMint.toBase58()], inInfo = info[inMint.toBase58()];
   if (!stockInfo) throw new HttpError(502, "CoinGecko has no price for this stock right now. Try again shortly.");
   if (!inInfo) throw new HttpError(422, "We can't find a reliable price for this token, so it can't be used to pay.");
+  // CoinGecko's coin price and its onchain pool price must agree. If they don't, one of them is stale or the pool is off-market.
+  if (stock.price !== null) {
+    const gap = priceGap(stock.price, stockInfo.priceUsd);
+    if (gap > MAX_PRICE_GAP) throw new HttpError(422, `CoinGecko's two prices for ${stock.symbol.toUpperCase()} differ by ${(gap * 100).toFixed(1)}% right now (${stock.price.toFixed(2)} and ${stockInfo.priceUsd.toFixed(2)}), so we didn't create a quote. Try again in a few minutes.`);
+  }
   const trusted = (m: string) => m === SOL_MINT || m === e.USDC_MINT;
   const [stockSafety, inSafety] = await Promise.all([tokenSafety(stockMint.toBase58()), trusted(inMint.toBase58()) ? Promise.resolve({ gtScore: null, honeypot: false as const }) : tokenSafety(inMint.toBase58())]);
   const stockReason = riskReason({ reserveUsd: stockInfo.reserveUsd, minReserveUsd: e.MIN_POOL_RESERVE_USD, safety: stockSafety, minGtScore: e.MIN_GT_SCORE });
