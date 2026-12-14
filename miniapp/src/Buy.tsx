@@ -153,9 +153,9 @@ function BuyPanel({ info, onBought }: { info: StockInfo; onBought: (b: Bought) =
   const busy = ["quoting", "signing", "sending", "confirming"].includes(step);
   const usable = !!tokens?.some((t) => !t.blockedReason);
 
-  const [walletStep, setWalletStep] = useState<string>();
+  const [steps, setSteps] = useState<string[]>([]);
   useEffect(() => {
-    const f = (e: Event) => setWalletStep((e as CustomEvent<string>).detail);
+    const f = (e: Event) => setSteps((all) => [...all.slice(-4), (e as CustomEvent<string>).detail]);
     window.addEventListener("wallet-step", f);
     return () => window.removeEventListener("wallet-step", f);
   }, []);
@@ -174,7 +174,7 @@ function BuyPanel({ info, onBought }: { info: StockInfo; onBought: (b: Bought) =
         <div className="dock">
           <Button onClick={() => open()}>Connect wallet</Button>
           <p className="small soft">Works with {SUPPORTED_WALLETS.join(", ")}. Phantom and Solflare can't connect from inside Telegram yet.</p>
-          {walletStep && <p className="small soft">Last step: {walletStep}</p>}
+          {steps.length > 0 && <p className="small soft">Steps: {steps.join(" › ")}</p>}
         </div>
       ) : !tokens ? <Skeleton rows={3} label="Checking what your wallet can pay with" /> : (
         <>

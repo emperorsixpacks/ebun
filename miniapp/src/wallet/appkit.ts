@@ -3,6 +3,7 @@ import { SolanaAdapter } from "@reown/appkit-adapter-solana/react";
 import { solana, type AppKitNetwork } from "@reown/appkit/networks";
 import { CoreHelperUtil } from "@reown/appkit-controllers";
 import { singleEncoded } from "./links";
+import { onReturn } from "./resume";
 
 const projectId: string | undefined = import.meta.env.VITE_WC_PROJECT_ID;
 
@@ -61,8 +62,9 @@ const buildNativeLink = CoreHelperUtil.formatNativeUrl.bind(CoreHelperUtil);
 CoreHelperUtil.formatNativeUrl = (appUrl, wcUri, universalLink) => singleEncoded(buildNativeLink(appUrl, wcUri, universalLink));
 
 // Module level, once. Never call createAppKit inside a component.
+export let appKit: ReturnType<typeof createAppKit> | undefined;
 if (projectId) {
-  const modal = createAppKit({
+  const modal = appKit = createAppKit({
     adapters: [new SolanaAdapter()],
     networks,
     defaultNetwork: networks[0],
@@ -90,6 +92,23 @@ if (projectId) {
     const p = d.properties;
     const detail = [p?.name, p?.platform, p?.message, p?.method].filter(Boolean).join(" ");
     window.dispatchEvent(new CustomEvent("wallet-step", { detail: `${d.event}${detail ? ` · ${detail}` : ""}` }));
+  });
+  // Back from the wallet app: if the page was left unconnected, find out whether the wallet said yes (see ./resume).
+  let leftUnconnected = false;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { leftUnconnected = !modal.getIsConnectedState(); return; }
+    if (!leftUnconnected) return;
+    leftUnconnected = false;
+    window.dispatchEvent(new CustomEvent("wallet-step", { detail: "back from the wallet, checking" }));
+    void onReturn({
+      connected: () => modal.getIsConnectedState(),
+      closeWindow: () => void modal.close(),
+      reload: () => location.reload(),
+      now: () => Date.now(),
+      lastReload: () => Number(sessionStorage.getItem("ebun-resumed") ?? 0),
+      markReload: (at) => sessionStorage.setItem("ebun-resumed", String(at)),
+      wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    }).then((what) => window.dispatchEvent(new CustomEvent("wallet-step", { detail: `back from the wallet: ${what}` })));
   });
   // Follow the phone's light/dark setting the same way the rest of the app does.
   scheme.addEventListener("change", (e) => {
