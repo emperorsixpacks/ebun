@@ -1,9 +1,9 @@
 import { CURRENCIES } from "@ebun/api";
 
 /** Words people use for a currency. The three-letter code always works. */
-const WORDS: Record<string, string> = { naira: "NGN", euro: "EUR", euros: "EUR", pound: "GBP", pounds: "GBP", ringgit: "MYR", peso: "PHP", pesos: "PHP" };
+const WORDS: Record<string, string> = { dollar: "USD", dollars: "USD", bucks: "USD", naira: "NGN", euro: "EUR", euros: "EUR", pound: "GBP", pounds: "GBP", ringgit: "MYR", peso: "PHP", pesos: "PHP" };
 const AMOUNT = String.raw`(\d[\d,]*(?:\.\d+)?)\s*([km])?`;
-const CURRENCY = String.raw`([a-z]{3,6})`;
+const CURRENCY = String.raw`([a-z]{3,8})`;
 
 const currencyOf = (word: string): string | null => {
   const w = word.toLowerCase();
@@ -18,7 +18,8 @@ export interface PayRequest { amount: number; currency: string; note: string }
  * Returns null when it can't be read, so the bot can ask again instead of guessing.
  */
 export function parsePayRequest(text: string): PayRequest | null {
-  const t = text.trim();
+  // "$50 logo" means 50 USD.
+  const t = text.trim().replace(/^\$\s*(\d[\d,]*(?:\.\d+)?\s*[km]?)\s*/i, "$1 USD ");
   const m = new RegExp(`^${AMOUNT}\\s*${CURRENCY}\\b\\s*(.*)$`, "i").exec(t) ?? new RegExp(`^${CURRENCY}\\s*${AMOUNT}\\b\\s*(.*)$`, "i").exec(t);
   if (!m) return null;
   const swapped = /^[a-z]/i.test(t);

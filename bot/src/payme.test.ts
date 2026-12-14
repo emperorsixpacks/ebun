@@ -11,7 +11,7 @@ test("amounts are read in the ways people write them", () => {
 });
 
 test("anything it can't read, or a currency we don't support, is not guessed", () => {
-  for (const t of ["lunch", "15000", "15000 xyz", "0 NGN", "hello there", "", "USD 50"]) assert.equal(parsePayRequest(t), null, t);
+  for (const t of ["lunch", "15000", "15000 xyz", "0 NGN", "hello there", "", "JPY 50"]) assert.equal(parsePayRequest(t), null, t);
 });
 
 test("one person can't make more than a few requests an hour", () => {
@@ -20,4 +20,11 @@ test("one person can't make more than a few requests an hour", () => {
   assert.equal(allowed(full, now).ok, false);
   assert.equal(allowed(full, now + 3_600_001).ok, true, "an hour later they can again");
   assert.equal(allowed([], now).ok, true);
+});
+
+test("dollars: a $ sign, the word, or the code", () => {
+  assert.deepEqual(parsePayRequest("$50 logo design"), { amount: 50, currency: "USD", note: "logo design" });
+  assert.deepEqual(parsePayRequest("$ 1,200"), { amount: 1200, currency: "USD", note: "" });
+  assert.deepEqual(parsePayRequest("100 dollars for the site"), { amount: 100, currency: "USD", note: "the site" });
+  assert.deepEqual(parsePayRequest("USD 25"), { amount: 25, currency: "USD", note: "" });
 });

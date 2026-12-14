@@ -11,6 +11,7 @@ Splitting:
 - People tagged with @ in the message are handled separately and are the only ones charged; just give the total and currency, and ignore tags.
 - If the user is one of the people splitting and should not pay themselves ("I'm in too", "including me", "my share is covered"), set creator_in to true. For allocations, instead mark the user's own entry with mine true. When creator_in is true, shares counts the user too.
 - If the money should go to a different wallet than the user's own ("pay it to 9Wz…", "send to this address"), set pay_to to that address exactly; never invent one.
+Dollars or a $ sign mean USD.
 If amount or currency is missing or ambiguous, ask one short question instead of guessing. For anything unrelated, reply briefly and steer back to bills.
 Earlier messages in this conversation may be included. Use them to resolve "it", "that", "make it 20k", "same again" and similar. If the earlier messages were about stocks and this one is too, don't create a bill.`;
 
