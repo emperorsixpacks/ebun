@@ -57,11 +57,17 @@ test("volume against its recent average, holder moves and distance from the high
   assert.equal(deepSignals(stock(), { profile: profile(-1.5) })[0]!.text, "TSLAX is within 1.5% of its all-time high");
 });
 
+test("a pool too small to trust gets a thin-liquidity note and no move, buying or turnover signals", () => {
+  const s = listSignals(stock({ liquidity: 8_000, change24h: -99.5, change1h: 40, volume24h: 200_000, pressure24h: { buys: 900, sells: 100, buyers: 80, sellers: 20 } }));
+  assert.deepEqual(kinds(s), ["thin"]);
+  assert.deepEqual(whatsMoving([stock({ liquidity: 8_000, change24h: -99.5 })]), [], "and it is never listed as moving");
+});
+
 test("the watch-level signals come first, and what's moving ranks stocks by how many they have", () => {
   const busy = stock({ symbol: "nvdax", change24h: 7, change1h: 3, volume24h: 5_000_000 });
   const calm = stock({ symbol: "spyx" });
   const mid = stock({ symbol: "gldx", change24h: -5.5, volume24h: 9_000_000 });
   const moving = whatsMoving([calm, mid, busy]);
   assert.deepEqual(moving.map((m) => m.stock.symbol), ["nvdax", "gldx"], "the calm stock is left out");
-  assert.ok(signalsFor(stock({ liquidity: 10_000, change24h: 9 }))[0]!.level === "watch");
+  assert.ok(signalsFor(stock({ liquidity: 600_000, change24h: 9 }))[0]!.level === "watch");
 });

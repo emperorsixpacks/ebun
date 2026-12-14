@@ -36,6 +36,8 @@ const sym = (s: Pick<Stock, "symbol">) => s.symbol.toUpperCase();
 export function listSignals(s: Stock): Signal[] {
   const out: Signal[] = [];
   const S = sym(s);
+  // In a pool this small a 99% "move" is usually one trade or a broken pool, not news. Say the pool is thin and nothing else.
+  if (s.liquidity !== null && s.liquidity < LIMITS.thinLiquidity) return [{ kind: "thin", level: "note", text: `Liquidity is thin (${usd(s.liquidity)}): its price moves aren't reliable and large trades will move the price` }];
   if (s.change24h !== null && abs(s.change24h) >= LIMITS.bigMove24h) out.push({ kind: "move", level: "watch", text: `${S} is ${dir(s.change24h)} ${pct(abs(s.change24h)).replace("+", "")} in 24h` });
   if (s.change1h !== null && abs(s.change1h) >= LIMITS.bigMove1h) out.push({ kind: "hour", level: "watch", text: `${S} moved ${pct(s.change1h)} in the last hour` });
 
@@ -51,7 +53,6 @@ export function listSignals(s: Stock): Signal[] {
 
   if (s.volume24h !== null && s.liquidity !== null && s.liquidity > 0 && s.volume24h / s.liquidity >= LIMITS.turnover)
     out.push({ kind: "turnover", level: "watch", text: `${S} traded ${(s.volume24h / s.liquidity).toFixed(1)}x its pool liquidity today, so the price can jump` });
-  if (s.liquidity !== null && s.liquidity < LIMITS.thinLiquidity) out.push({ kind: "thin", level: "note", text: `Liquidity is thin (${usd(s.liquidity)}): large trades will move the price` });
   return out;
 }
 
