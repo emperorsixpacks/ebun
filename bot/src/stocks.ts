@@ -1,7 +1,7 @@
 import type { Bot } from "grammy";
 import type { InlineQueryResult } from "grammy/types";
 import { db } from "@ebun/api";
-import { esc, findStock, listStocks, pct, pressureSentence, price, recapText, usd, type Stock } from "@ebun/stocks";
+import { DAILY_CAP, alertMessage, alertable, dailyCandles, deepSignals, esc, findStock, listSignals, listStocks, pct, pressureSentence, price, recapText, usd, type Stock } from "@ebun/stocks";
 
 /** "nvda" and "nvdax" both mean NVIDIA xStock. */
 async function lookup(raw: string): Promise<Stock | undefined> {
@@ -61,7 +61,7 @@ export function registerStocks(bot: Bot, stocksUrl?: string, webappUrl?: string)
       const s = await lookup(ctx.match);
       if (!s) return void (await ctx.reply("Which stock? e.g. /watch nvda. See /stocks for the list."));
       await db().query("insert into watchlist (user_id, symbol) values ($1, $2) on conflict do nothing", [ctx.from!.id, s.symbol.toLowerCase()]);
-      await ctx.reply(`Watching ${s.symbol.toUpperCase()}. You'll get a recap every Monday. /watchlist to see them all.`);
+      await ctx.reply(`Watching ${s.symbol.toUpperCase()}. You'll get a recap every Monday, and a message when something moves. /watchlist to see them all, /alerts off to stop the messages.`);
     } catch { await ctx.reply(unavailable); }
   });
 
@@ -93,6 +93,17 @@ export function registerStocks(bot: Bot, stocksUrl?: string, webappUrl?: string)
       if (!s) return void (await ctx.reply("Which stock? e.g. /share nvda"));
       await ctx.reply(`${s.name}, as a card anyone can open:${shareLine(stocksUrl, `/s/${s.symbol}`)}`, card(stocksUrl, `/s/${s.symbol}`));
     } catch { await ctx.reply(unavailable); }
+  });
+
+  bot.command("alerts", async (ctx) => {
+    const arg = String(ctx.match ?? "").trim().toLowerCase();
+    if (arg === "on" || arg === "off") {
+      await db().query("update users set alerts_off = $2 where telegram_id = $1", [ctx.from!.id, arg === "off"]);
+      return void (await ctx.reply(arg === "off" ? "No more alerts. /alerts on brings them back." : "Alerts are on. I'll message you when a stock you watch makes a big move, trades far above its usual volume, or buyers and sellers pull against the price."));
+    }
+    const mine = await watched(ctx.from!.id);
+    const off = (await db().query<{ alerts_off: boolean }>("select alerts_off from users where telegram_id = $1", [ctx.from!.id])).rows[0]?.alerts_off;
+    await ctx.reply(`Alerts are ${off ? "off" : "on"}${mine.length ? ` for ${mine.map((m) => m.toUpperCase()).join(", ")}` : ". Watch a stock first: /watch nvda"}. /alerts ${off ? "on" : "off"} to switch.`);
   });
 
   bot.command("recap", async (ctx) => {
@@ -163,4 +174,56 @@ export function startRecapScheduler(bot: Bot, stocksUrl?: string) {
     } catch (e) { console.error("recap run failed:", e instanceof Error ? e.message : e); }
   }
   setInterval(tick, 30 * 60_000).unref();
+}
+
+
+/**
+ * Every 15 minutes: check each watched stock against CoinGecko's numbers and message the people watching it when it trips a signal
+ * (a big move, a fast hour, price against buyers and sellers, trading far above its pool or its recent volume).
+ * One alert per person, stock and kind of signal per day, and at most DAILY_CAP a day. /alerts off stops them.
+ */
+export function startAlerts(bot: Bot, stocksUrl?: string, webappUrl?: string) {
+  async function tick() {
+    try {
+      const people = await db().query<{ id: string; symbols: string[] }>(
+        `select u.telegram_id as id, array_agg(w.symbol) as symbols from users u join watchlist w on w.user_id = u.telegram_id
+         where u.alerts_off = false group by u.telegram_id`,
+      );
+      if (!people.rows.length) return;
+      const all = await listStocks();
+      const bySymbol = new Map(all.map((s) => [s.symbol.toLowerCase(), s]));
+      // Each distinct watched stock is analysed once, however many people watch it.
+      const signals = new Map<string, ReturnType<typeof listSignals>>();
+      for (const sym of new Set(people.rows.flatMap((p) => p.symbols))) {
+        const s = bySymbol.get(sym);
+        if (!s) continue;
+        const candles = await dailyCandles(s.address, 8).catch(() => undefined);
+        signals.set(sym, alertable([...listSignals(s), ...deepSignals(s, { candles })]));
+      }
+      for (const p of people.rows) {
+        const id = Number(p.id);
+        let sentToday = Number((await db().query<{ n: string }>("select count(*) as n from alerts_sent where user_id = $1 and day = current_date", [id])).rows[0]!.n);
+        for (const sym of p.symbols) {
+          const s = bySymbol.get(sym), found = signals.get(sym) ?? [];
+          if (!s || !found.length || sentToday >= DAILY_CAP) continue;
+          // Claim each kind of signal before sending, so a restart mid-run can't send it twice.
+          const fresh = [];
+          for (const sig of found) {
+            const claimed = await db().query("insert into alerts_sent (user_id, symbol, kind) values ($1, $2, $3) on conflict do nothing returning kind", [id, sym, sig.kind]);
+            if (claimed.rowCount && sentToday + fresh.length < DAILY_CAP) fresh.push(sig);
+          }
+          if (!fresh.length) continue;
+          sentToday += fresh.length;
+          const keyboard = [
+            ...(webappUrl ? [{ text: "Buy", web_app: { url: `${webappUrl}/?buy=${sym}` } }] : []),
+            ...(stocksUrl ? [{ text: "Details", url: `${stocksUrl}/s/${sym}` }] : []),
+          ];
+          try { await bot.api.sendMessage(id, alertMessage(s, fresh), { parse_mode: "HTML", ...(keyboard.length ? { reply_markup: { inline_keyboard: [keyboard] } } : {}), ...card(stocksUrl, `/s/${sym}`) }); }
+          catch (e) { console.error("alert not delivered to", id, e instanceof Error ? e.message : e); }
+        }
+      }
+    } catch (e) { console.error("alerts run failed:", e instanceof Error ? e.message : e); }
+  }
+  setInterval(tick, 15 * 60_000).unref();
+  void tick();
 }

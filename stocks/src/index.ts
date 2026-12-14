@@ -9,3 +9,5 @@ export { weekFacts, weekStock, type WeekFacts, type WeekStock } from "./week.js"
 export { loadWeek } from "./weekload.js";
 export { weekScript, type Scene, type SceneKind } from "./script.js";
 export { trackedFetch, coingeckoUsage, endpointOf, ENDPOINT_PURPOSE, type Usage } from "./usage.js";
+export { signalsFor, listSignals, deepSignals, whatsMoving, LIMITS, type Signal } from "./signals.js";
+export { alertMessage, alertable, DAILY_CAP } from "./alerts.js";
