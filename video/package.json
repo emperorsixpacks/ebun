@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "studio": "remotion studio src/index.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "weekly": "tsx src/weekly.ts"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.549",
@@ -15,7 +16,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "remotion": "4.0.549",
-    "@ebun/stocks": "*"
+    "@ebun/stocks": "*",
+    "@ebun/api": "*"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

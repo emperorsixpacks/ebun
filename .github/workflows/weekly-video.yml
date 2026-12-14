@@ -1,0 +1,51 @@
+name: Weekly video
+
+# Renders each person's week in tokenized stocks and sends it through the bot.
+# It runs here, not on Render, because rendering video needs about 1.1 GB of memory.
+on:
+  schedule:
+    - cron: "30 9 * * 1" # Mondays 09:30 UTC, after the bot's text recap at 09:00
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Render the videos but send nothing"
+        type: boolean
+        default: false
+      only_user:
+        description: "Send only to this Telegram id (test run)"
+        type: string
+        default: ""
+
+concurrency: weekly-video
+
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+      COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+      COINGECKO_PLAN: pro
+      DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+      ONLY_USER: ${{ inputs.only_user }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts -w api -w stocks -w video --include-workspace-root
+      - run: npm run build -w api && npm run build -w stocks
+      - name: Render and send
+        run: npx tsx src/weekly.ts
+        working-directory: video
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: videos
+          path: video/out/*.mp4
+          retention-days: 7
+          if-no-files-found: ignore
