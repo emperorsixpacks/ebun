@@ -23,16 +23,20 @@ export function billCard(bill: Bill, slots: Slot[], members: Member[] = []): str
     return `${title}\n${total}${who}${finished || `\nWaiting for payment. Good for ${BILL_TTL_MINUTES} minutes.`}`;
   }
 
-  const paid = slots.filter(done).length;
+  // The host's own share is covered, not paid. It is shown but never counted, so "1 of 2 paid" means one person really paid.
+  const payers = slots.filter((s) => s.status !== "covered");
+  const paid = payers.filter(done).length;
   const named = slots.some((s) => s.label && s.status !== "covered");
   if (bill.mode === "equal" && !named) {
-    const bar = slots.map((s) => (done(s) ? "✅" : "⬜")).join("");
-    const names = slots.filter(done).map((s) => s.payerName || s.label).filter(Boolean);
-    return `${title}\n${total} split ${slots.length} ways: ${n(slots[0]!.amount)} each\n${bar}  ${paid} of ${slots.length} paid${names.length ? `\nPaid: ${names.join(", ")}` : ""}${finished}`;
+    const bar = payers.map((s) => (done(s) ? "✅" : "⬜")).join("");
+    const names = payers.filter(done).map((s) => s.payerName || s.label).filter(Boolean);
+    return `${title}\n${total} split ${slots.length} ways: ${n(slots[0]!.amount)} each\n${bar}  ${paid} of ${payers.length} paid${names.length ? `\nPaid: ${names.join(", ")}` : ""}${finished}`;
   }
   // Custom and join-first splits list each person with their own amount.
-  const lines = slots.map((s) => `${done(s) ? "✅" : "⬜"} ${s.label || s.payerName || `Share ${s.position}`}: ${n(s.amount)}${s.status === "covered" ? " (host)" : ""}`);
-  return `${title}\n${total}: ${paid} of ${slots.length} paid\n${lines.join("\n")}${finished}`;
+  const lines = slots.map((s) => s.status === "covered"
+    ? `➖ ${s.label || s.payerName || `Share ${s.position}`}: ${n(s.amount)} (host, nothing to pay)`
+    : `${done(s) ? "✅" : "⬜"} ${s.label || s.payerName || `Share ${s.position}`}: ${n(s.amount)}`);
+  return `${title}\n${total}: ${paid} of ${payers.length} paid\n${lines.join("\n")}${finished}`;
 }
 
 /** Is any open share reserved for a particular person? Then the Pay button checks who is pressing it. */

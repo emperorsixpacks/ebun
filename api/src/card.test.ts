@@ -11,12 +11,13 @@ const slot = (position: number, o: Partial<Slot> = {}): Slot => ({
   id: position, billRef: "r", position, label: "", amount: 15000, userId: null, username: null, status: "open", payerId: null, payerName: null, claimedAt: null, ...o,
 });
 
-test("an equal split shows each share and how many have paid, counting the host's own share", () => {
+test("an equal split shows each share and how many have paid, leaving out the host's own covered share", () => {
   const slots = [slot(1, { status: "covered", label: "Ada" }), slot(2, { status: "paid", payerName: "Tunde", payerId: 2 }), slot(3), slot(4)];
   const text = billCard(bill(), slots);
   assert.match(text, /split 4 ways: 15,000 each/);
-  assert.match(text, /✅✅⬜⬜ {2}2 of 4 paid/);
-  assert.match(text, /Paid: Ada, Tunde/);
+  assert.match(text, /✅⬜⬜ {2}1 of 3 paid/);
+  assert.match(text, /Paid: Tunde/);
+  assert.doesNotMatch(text, /Paid:.*Ada/);
 });
 
 test("a custom split lists each person with their own amount", () => {
@@ -24,8 +25,8 @@ test("a custom split lists each person with their own amount", () => {
   const text = billCard(bill({ mode: "custom" }), slots);
   assert.match(text, /✅ Ada: 25,000/);
   assert.match(text, /⬜ Bola: 15,000/);
-  assert.match(text, /✅ Me: 20,000 \(host\)/);
-  assert.match(text, /2 of 3 paid/);
+  assert.match(text, /➖ Me: 20,000 \(host, nothing to pay\)/);
+  assert.match(text, /1 of 2 paid/);
 });
 
 test("a join-first bill shows who is in and offers Join and Lock", () => {

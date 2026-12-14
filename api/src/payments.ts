@@ -85,7 +85,7 @@ async function settle(q: QuoteRow) {
 
   const bill = await getBill(q.bill_ref);
   if (bill) {
-    const left = (await db().query<{ n: string; total: string }>("select count(*) filter (where status in ('open','pending')) n, count(*) total from bill_slots where bill_ref = $1", [bill.ref])).rows[0]!;
+    const left = (await db().query<{ n: string; total: string }>("select count(*) filter (where status in ('open','pending')) n, count(*) filter (where status <> 'covered') total from bill_slots where bill_ref = $1", [bill.ref])).rows[0]!;
     const progress = Number(left.total) > 1 ? ` (${Number(left.total) - Number(left.n)} of ${left.total} done)` : "";
     const detail = (await listPayments(bill.creatorId, { limit: 1, search: undefined }).catch(() => []))[0];
     const what = detail && detail.ref === bill.ref ? describePayment(detail) : bill.note || "Payment request";
