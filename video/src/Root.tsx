@@ -1,0 +1,18 @@
+import React from "react";
+import { Composition } from "remotion";
+import { Week } from "./Week";
+import { FPS, HEIGHT, WIDTH, framesOf, type WeekProps } from "./types";
+
+/** Placeholder content so the studio shows something. The real render passes in the week's CoinGecko data. */
+const sample: WeekProps = {
+  facts: { label: "Your watchlist", stocks: [], gainer: null, loser: null, busiest: null, mostHolders: null },
+  scenes: [{ kind: "intro", text: "Here's your week in tokenized stocks.", seconds: 3 }],
+};
+
+export const Root: React.FC = () => (
+  <Composition
+    id="Week" component={Week} width={WIDTH} height={HEIGHT} fps={FPS}
+    durationInFrames={framesOf(sample.scenes)} defaultProps={sample}
+    calculateMetadata={({ props }) => ({ durationInFrames: framesOf(props.scenes) })}
+  />
+);
