@@ -121,3 +121,15 @@ test("the dashboard shows category totals and each stock's share of buys", () =>
   assert.match(html, /75% buys/);
   assert.ok(!/Category figures/.test(dashboard([s])), "no category line without data");
 });
+
+test("the dashboard lists what's moving, and the stock page lists its signals, each from a rule", () => {
+  const moving = { ...s, symbol: "nvdax", change24h: 7.5 };
+  const calm = { ...s, symbol: "calmx", volume24h: 1000 };
+  const dash = dashboard([moving, calm]);
+  assert.match(dash, /What's moving[\s\S]*NVDAX<\/b><\/a> is up 7\.50% in 24h/);
+  assert.ok(!/CALMX<\/b><\/a>/.test(dash), "a calm stock isn't listed");
+  assert.ok(!/What's moving/.test(dashboard([calm])), "nothing moving, no strip");
+  const page = stockPage(s, "7d", "https://s.io", { signals: [{ kind: "move", level: "watch", text: "TSLAX is down 6.25% in 24h" }, { kind: "high", level: "note", text: "TSLAX is 41.2% below its all-time high" }] });
+  assert.match(page, /Signals[\s\S]*<li style="font-weight:600">TSLAX is down 6\.25% in 24h<\/li><li>TSLAX is 41\.2% below/);
+  assert.ok(!/<h2>Signals/.test(stockPage(s, "7d", "https://s.io")), "no signals, no panel");
+});

@@ -3,6 +3,7 @@ import { RANGES, type Range } from "./chart.js";
 import { ENDPOINT_PURPOSE, type Usage } from "./usage.js";
 import type { CategoryStat, Trade } from "./analytics.js";
 import type { Profile, Stock } from "./data.js";
+import { whatsMoving, type Signal } from "./signals.js";
 
 const CSS = `
 :root{--paper:#EEF1EA;--ink:#0F2A22;--soft:#4a6359;--mint:#1F7A50;--signal:#C8372D;--gold:#F0B429;--ground:#e2e7dc}
@@ -134,6 +135,12 @@ const categoryLine = (cats: Record<string, CategoryStat>) => {
   return parts.length ? `<div class="card small">${parts.join('<br>')}<br><span class="soft">Category figures from CoinGecko, across every chain.</span></div>` : "";
 };
 
+const movingStrip = (stocks: Stock[]) => {
+  const moving = whatsMoving(stocks, 6);
+  if (!moving.length) return "";
+  return `<h2>What's moving</h2><div class="card">${moving.map((m) => `<p style="margin:6px 0"><a href="/s/${encodeURIComponent(m.stock.symbol)}"><b>${esc(m.stock.symbol.toUpperCase())}</b></a> ${m.signals.map((x) => esc(x.text.replace(new RegExp(`^${m.stock.symbol.toUpperCase()} `), ""))).join(" · ")}</p>`).join("")}<p class="small soft">Picked by fixed rules from CoinGecko's numbers: a move of 5% or more, a fast hour, buyers and sellers pulling against the price, or trading well above the pool's size. It describes what happened, it doesn't predict.</p></div>`;
+};
+
 export function dashboard(stocks: Stock[], cats: Record<string, CategoryStat> = {}): string {
   const rows = stocks
     .map(
@@ -148,6 +155,7 @@ export function dashboard(stocks: Stock[], cats: Record<string, CategoryStat> = 
     `<h1>Tokenized stocks on Solana</h1>
 <p class="soft">${stocks.length} stocks that trade onchain on Solana, with price, moves, volume and pool liquidity from CoinGecko. Each line is written from the numbers shown, nothing else. "${NA}" means CoinGecko has no value right now.</p>
 ${categoryLine(cats)}
+${movingStrip(stocks)}
 <input id="q" placeholder="Search by name or ticker" autocomplete="off">
 <div class="card" style="overflow-x:auto"><table class="grid"><thead><tr><th>Stock</th><th>Price</th><th>24h</th><th>7d</th><th>24h volume</th><th>Pool liquidity</th><th>Buys, 24h</th><th style="text-align:left">Takeaway</th></tr></thead><tbody id="t">${rows}</tbody></table></div>
 <script>document.getElementById('q').oninput=e=>{const v=e.target.value.toLowerCase().trim();for(const r of document.querySelectorAll('#t tr'))r.style.display=r.dataset.k.includes(v)?'':'none'}</script>`,
@@ -158,8 +166,9 @@ const yesNo = (v: boolean | null) => (v === null ? NA : v ? "yes" : "no");
 const num0 = (v: number | null) => (v === null ? NA : v.toLocaleString("en-US", { maximumFractionDigits: 0 }));
 
 /** The extra CoinGecko panels on a stock page. Each is left out when CoinGecko had nothing for it. */
-function analyticsPanels(s: Stock, profile?: Profile, trades?: Trade[]): string {
+function analyticsPanels(s: Stock, profile?: Profile, trades?: Trade[], signals?: Signal[]): string {
   const out: string[] = [];
+  if (signals?.length) out.push(`<h2>Signals</h2><div class="card"><ul style="margin:0;padding-left:18px">${signals.map((x) => `<li${x.level === "watch" ? ' style="font-weight:600"' : ""}>${esc(x.text)}</li>`).join("")}</ul><p class="small soft">Each line comes from a fixed rule applied to CoinGecko's numbers. Bold ones are worth a look now. They describe what happened and don't predict what comes next.</p></div>`);
   const p = s.pressure24h;
   if (p && p.buys + p.sells > 0) {
     const total = p.buys + p.sells, buyPct = Math.round((p.buys / total) * 100);
@@ -182,7 +191,7 @@ function analyticsPanels(s: Stock, profile?: Profile, trades?: Trade[]): string 
   return out.join("\n");
 }
 
-export function stockPage(s: Stock, range: Range, origin: string, extra: { profile?: Profile; trades?: Trade[] } = {}): string {
+export function stockPage(s: Stock, range: Range, origin: string, extra: { profile?: Profile; trades?: Trade[]; signals?: Signal[] } = {}): string {
   const k = encodeURIComponent(s.symbol);
   const page = `${origin}/s/${k}?range=${range}`;
   const embed = `${origin}/embed/${k}?range=${range}`;
@@ -203,7 +212,7 @@ export function stockPage(s: Stock, range: Range, origin: string, extra: { profi
 <div class="tabs">${tabs}</div>
 <iframe class="frame" src="/embed/${k}?range=${range}" title="${esc(s.name)} interactive chart"></iframe>
 ${shareBar(page, `${s.name} (${s.symbol.toUpperCase()}): ${s.takeaway}`, { still: emailPng, animated: emailGif, plain }, `/email/${k}?range=${range}`)}
-${analyticsPanels(s, extra.profile, extra.trades)}
+${analyticsPanels(s, extra.profile, extra.trades, extra.signals)}
 <h2>The share card</h2>
 <img class="card-img" src="${png}" alt="${esc(s.name)} share card" width="1200" height="630">
 <p class="small soft">Animated version for email and chats: <a href="${gif}">${gif}</a> · <a href="${png}&theme=dark">dark card</a></p>
