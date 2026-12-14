@@ -25,6 +25,23 @@ function useBill(): State {
   return state;
 }
 
+/** How the payment settles, in plain terms: about what it is in dollars (CoinGecko's rate) and exactly where it goes. */
+function Stub({ bill, amount }: { bill: Bill; amount: number }) {
+  const dollars = bill.usdPerUnit === null ? null : amount * bill.usdPerUnit;
+  const money = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: v < 0.1 ? 4 : 2 })}`;
+  // A rate like 0.000726 needs its leading digits, not two decimals.
+  const rate = (v: number) => `$${v >= 0.1 ? v.toFixed(2) : String(Number(v.toPrecision(3)))}`;
+  return (
+    <>
+      <p>
+        {dollars === null ? <b>Settles in USDC</b> : <><b>About {money(dollars)}</b> in USDC</>}
+        {bill.currency !== "USD" && bill.usdPerUnit !== null ? `, at CoinGecko's rate of 1 ${bill.currency} = ${rate(bill.usdPerUnit)}` : ""}. You can pay with any token. The exact price is fixed when you pick one.
+      </p>
+      <p>Goes straight to <b>{bill.recipient.name}</b>{bill.recipient.wallet || bill.recipient.address ? ` (${bill.recipient.wallet ?? bill.recipient.address})` : ""}. Ebun never holds it.</p>
+    </>
+  );
+}
+
 export function App() {
   if (!inTelegram()) return <TelegramOnly />;
   // ?buy=<symbol> opens the stock purchase; anything else is a bill.
@@ -58,6 +75,7 @@ function BillScreen() {
   const slot = bill.mode === "custom" ? options.find((s) => s.id === picked) ?? (options.length === 1 ? options[0] : undefined) : options.find((s) => s.mine) ?? options[0];
   const done = paid || bill.youPaid;
   const settled = bill.status === "paid";
+  const open = bill.status === "open" && !done;
   const paidCount = bill.slots.filter((s) => s.status === "paid" || s.status === "covered").length;
 
   if (receipt && slot) {
@@ -84,7 +102,7 @@ function BillScreen() {
   return (
     <main className="screen">
       <div className="topbar"><Logo /></div>
-      <Ticket>
+      <Ticket stub={open && <Stub bill={bill} amount={slot?.amount ?? bill.amount} />}>
         <p className="eyebrow">{bill.recipient.isCreator ? <>Pay <b>{bill.recipient.name}</b></> : <>Requested by <b>{bill.creatorName}</b></>}</p>
         <p className="soft small">{bill.note || "Payment request"}</p>
         {slot ? <Amount value={slot.amount} currency={bill.currency} hero /> : <Amount value={bill.amount} currency={bill.currency} hero />}

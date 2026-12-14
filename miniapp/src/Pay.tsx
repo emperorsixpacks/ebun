@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppKit, useAppKitAccount, useAppKitProvider } from "@reown/appkit/react";
+import { ConnectPanel } from "./ConnectPanel";
 import { VersionedTransaction } from "@solana/web3.js";
 import { confirmPayment, fetchTokens, requestQuote, submitSigned, type Bill, type PayableToken, type Quote } from "./api";
-import { SUPPORTED_WALLETS } from "./wallet/appkit";
 import { Breakdown, Button, Skeleton, Tear, Ticket, TokenList, type TokenOption } from "./ui";
 
 type Step = "idle" | "quoting" | "quoted" | "signing" | "sending" | "confirming" | "paid" | "failed";
@@ -86,22 +86,8 @@ export function PayPanel({ bill, slotId, amount, name, onPaid }: { bill: Bill; s
   const chosen = tokens?.find((t) => t.mint === mint);
   const busy = ["quoting", "signing", "sending", "confirming"].includes(step);
 
-  const [steps, setSteps] = useState<string[]>([]);
-  useEffect(() => {
-    const f = (e: Event) => setSteps((all) => [...all.slice(-4), (e as CustomEvent<string>).detail]);
-    window.addEventListener("wallet-step", f);
-    return () => window.removeEventListener("wallet-step", f);
-  }, []);
 
-  if (!isConnected) {
-    return (
-      <div className="dock">
-        <Button onClick={() => open()}>Connect wallet</Button>
-        <p className="small soft">Works with {SUPPORTED_WALLETS.join(", ")}. Phantom and Solflare can't connect from inside Telegram yet.</p>
-        {steps.length > 0 && <p className="small soft">Steps: {steps.join(" › ")}</p>}
-      </div>
-    );
-  }
+  if (!isConnected) return <ConnectPanel outcome={`${name} gets USDC and you get a receipt.`} />;
   if (step === "paid") return null; // the receipt takes over the screen
   if (!tokens) return <Skeleton rows={3} label="Checking what your wallet can pay with" />;
 

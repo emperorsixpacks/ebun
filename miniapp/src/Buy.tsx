@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppKit, useAppKitAccount, useAppKitProvider } from "@reown/appkit/react";
+import { ConnectPanel } from "./ConnectPanel";
 import { VersionedTransaction } from "@solana/web3.js";
 import { acceptNotice, confirmBuyOrder, fetchBuyTokens, fetchStock, requestBuyQuote, submitBuySigned, type BuyQuote, type PayableToken, type StockInfo } from "./api";
 import { tg } from "./tg";
-import { SUPPORTED_WALLETS, walletConfigured } from "./wallet/appkit";
+import { walletConfigured } from "./wallet/appkit";
 import { Attribution, Breakdown, Button, Logo, Receipt, Skeleton, Tear, Ticket, TokenList, type TokenOption } from "./ui";
 
 type Signer = { signTransaction(tx: VersionedTransaction): Promise<VersionedTransaction> };
@@ -153,12 +154,6 @@ function BuyPanel({ info, onBought }: { info: StockInfo; onBought: (b: Bought) =
   const busy = ["quoting", "signing", "sending", "confirming"].includes(step);
   const usable = !!tokens?.some((t) => !t.blockedReason);
 
-  const [steps, setSteps] = useState<string[]>([]);
-  useEffect(() => {
-    const f = (e: Event) => setSteps((all) => [...all.slice(-4), (e as CustomEvent<string>).detail]);
-    window.addEventListener("wallet-step", f);
-    return () => window.removeEventListener("wallet-step", f);
-  }, []);
 
   return (
     <>
@@ -170,13 +165,7 @@ function BuyPanel({ info, onBought }: { info: StockInfo; onBought: (b: Bought) =
       </div>
       {info.max < 100 && <p className="small soft">The most you can buy at once is ${info.max}, about 1% of what this stock's pool holds.</p>}
 
-      {!isConnected ? (
-        <div className="dock">
-          <Button onClick={() => open()}>Connect wallet</Button>
-          <p className="small soft">Works with {SUPPORTED_WALLETS.join(", ")}. Phantom and Solflare can't connect from inside Telegram yet.</p>
-          {steps.length > 0 && <p className="small soft">Steps: {steps.join(" › ")}</p>}
-        </div>
-      ) : !tokens ? <Skeleton rows={3} label="Checking what your wallet can pay with" /> : (
+      {!isConnected ? <ConnectPanel outcome={`${info.name} lands in your wallet.`} /> : !tokens ? <Skeleton rows={3} label="Checking what your wallet can pay with" /> : (
         <>
           <h2>Pay with</h2>
           {tokens.length === 0 ? <p className="soft">We couldn't find any tokens in this wallet that we can price.</p> : <TokenList tokens={options} selected={mint} onSelect={(m) => void getQuote(m)} />}

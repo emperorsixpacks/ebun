@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 export function Amount({ value, currency, hero }: { value: number; currency: string; hero?: boolean }) {
   return (
@@ -18,8 +18,25 @@ export function Badge({ kind, children }: { kind: "best" | "paid" | "blocked"; c
 }
 
 /** Paper ticket. Dark mode does not recolour it. */
-export function Ticket({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`ticket ${className}`.trim()}>{children}</section>;
+export function Ticket({ children, stub, className = "" }: { children: ReactNode; stub?: ReactNode; className?: string }) {
+  const ticket = useRef<HTMLElement>(null);
+  const perforation = useRef<HTMLDivElement>(null);
+  // The notches belong exactly on the perforation, wherever the text above it ends up.
+  useLayoutEffect(() => {
+    const t = ticket.current, p = perforation.current;
+    if (!t || !p) return;
+    const place = () => t.style.setProperty("--notch-y", `${p.offsetTop}px`);
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(t);
+    return () => ro.disconnect();
+  }, [stub]);
+  return (
+    <section ref={ticket} className={`ticket ${className}`.trim()}>
+      {children}
+      {stub && <div ref={perforation} className="stub">{stub}</div>}
+    </section>
+  );
 }
 
 /** Tear line that burns down as the quote ages. `left` is 0..1, `seconds` the readable remainder. */

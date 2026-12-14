@@ -9,10 +9,10 @@
   --notch: 12px;
   position: relative; background: var(--paper); color: var(--ink);
   border-radius: var(--r-ticket); padding: var(--s5) var(--s5) var(--s4);
-  -webkit-mask: radial-gradient(circle var(--notch) at 0 62%, #0000 98%, #000) left / 51% 100% no-repeat,
-                radial-gradient(circle var(--notch) at 100% 62%, #0000 98%, #000) right / 51% 100% no-repeat;
-          mask: radial-gradient(circle var(--notch) at 0 62%, #0000 98%, #000) left / 51% 100% no-repeat,
-                radial-gradient(circle var(--notch) at 100% 62%, #0000 98%, #000) right / 51% 100% no-repeat;
+  -webkit-mask: radial-gradient(circle var(--notch) at 0 var(--notch-y, 62%), #0000 98%, #000) left / 51% 100% no-repeat,
+                radial-gradient(circle var(--notch) at 100% var(--notch-y, 62%), #0000 98%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle var(--notch) at 0 var(--notch-y, 62%), #0000 98%, #000) left / 51% 100% no-repeat,
+                radial-gradient(circle var(--notch) at 100% var(--notch-y, 62%), #0000 98%, #000) right / 51% 100% no-repeat;
   display: grid; gap: var(--s3);
 }
 .ticket .soft { color: var(--ink-soft); }
@@ -57,7 +57,7 @@
 /* Branding */
 .logo { display: inline-flex; align-items: center; gap: var(--s2); font-weight: 750; font-size: 1.15rem; letter-spacing: -0.02em; font-variation-settings: "wdth" 85; color: var(--text); }
 .topbar { display: flex; justify-content: space-between; align-items: center; }
-.eyebrow { font-size: var(--t-small); font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
+.eyebrow { font-size: var(--t-small); font-weight: 600; color: var(--ink-soft); }
 .eyebrow b { color: var(--ink); font-weight: 700; }
 
 /* Tickets rise in. Reduced motion is handled globally in base.css. */
@@ -90,3 +90,22 @@
 .check { animation: pop 380ms var(--ease) both; }
 .check circle { fill: color-mix(in srgb, var(--mint) 16%, transparent); stroke: var(--mint); stroke-width: 2; }
 .check path { fill: none; stroke: var(--mint); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; stroke-dashoffset: 40; animation: draw 480ms 260ms var(--ease) forwards; }
+
+/* The stub under the perforation says how the payment settles. */
+.stub { margin: var(--s3) calc(var(--s5) * -1) 0; padding: var(--s4) var(--s5) 0; border-top: 2px dashed color-mix(in srgb, var(--ink) 30%, transparent); display: grid; gap: var(--s2); font-size: var(--t-small); }
+.stub p { margin: 0; color: var(--ink-soft); }
+.stub b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+
+/* What happens next: a real sequence, so it is numbered. */
+.next { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.next li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; gap: var(--s3); font-size: var(--t-small); color: var(--text-soft); line-height: var(--lh-body); }
+.next li::before { content: counter(step); width: 26px; height: 26px; border-radius: var(--r-pill); display: grid; place-items: center; font-weight: 650; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--rule); }
+.next li:first-child::before { background: var(--marigold); color: var(--on-marigold); box-shadow: none; }
+.next b { color: var(--text); font-weight: 650; }
+
+.wallets { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.wallets li { padding: 3px 10px; border-radius: var(--r-pill); font-size: var(--t-small); box-shadow: inset 0 0 0 1px var(--rule); color: var(--text-soft); }
+
+.trouble { font-size: var(--t-small); color: var(--text-soft); }
+.trouble summary { cursor: pointer; width: fit-content; text-decoration: underline; text-underline-offset: 3px; }
+.trouble p { margin: var(--s2) 0 0; }
