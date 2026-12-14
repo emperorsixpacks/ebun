@@ -1,5 +1,5 @@
 import { createBot } from "./bot.js";
-import { startAlerts, startRecapScheduler } from "./stocks.js";
+import { startAlerts, startBillExpiry, startRecapScheduler } from "./stocks.js";
 
 const { BOT_TOKEN, GROQ_API_KEY, GROQ_MODEL = "openai/gpt-oss-120b", WEBAPP_URL } = process.env;
 if (!BOT_TOKEN || !GROQ_API_KEY || !process.env.DATABASE_URL) {
@@ -10,6 +10,7 @@ if (!BOT_TOKEN || !GROQ_API_KEY || !process.env.DATABASE_URL) {
 const bot = createBot({ token: BOT_TOKEN, groqKey: GROQ_API_KEY, groqModel: GROQ_MODEL, webappUrl: WEBAPP_URL, stocksUrl: process.env.STOCKS_URL?.replace(/\/$/, "") });
 startRecapScheduler(bot, process.env.STOCKS_URL?.replace(/\/$/, ""));
 startAlerts(bot, process.env.STOCKS_URL?.replace(/\/$/, ""), WEBAPP_URL);
+startBillExpiry();
 // The menu people see when they type "/". Registered here so it is always in step with what the bot can do.
 await bot.api.setMyCommands([
   { command: "bill", description: "Create a payment bill, e.g. /bill 15000 NGN lunch" },

@@ -1,6 +1,6 @@
 import type { Bot } from "grammy";
 import type { InlineQueryResult } from "grammy/types";
-import { db } from "@ebun/api";
+import { db, refreshCard } from "@ebun/api";
 import { DAILY_CAP, alertMessage, alertable, dailyCandles, deepSignals, esc, findStock, listSignals, listStocks, pct, pressureSentence, price, recapText, usd, type Stock } from "@ebun/stocks";
 
 /** "nvda" and "nvdax" both mean NVIDIA xStock. */
@@ -225,5 +225,20 @@ export function startAlerts(bot: Bot, stocksUrl?: string, webappUrl?: string) {
     } catch (e) { console.error("alerts run failed:", e instanceof Error ? e.message : e); }
   }
   setInterval(tick, 15 * 60_000).unref();
+  void tick();
+}
+
+/** Every minute, rewrite the card of any bill whose time ran out so its Pay button disappears. */
+export function startBillExpiry() {
+  async function tick() {
+    try {
+      // Claim before editing, so a restart never edits the same card twice.
+      const { rows } = await db().query<{ ref: string }>(
+        "update bills set expiry_shown = true where status = 'open' and expires_at <= now() and expiry_shown = false returning ref",
+      );
+      for (const r of rows) await refreshCard(r.ref);
+    } catch (e) { console.error("Bill expiry sweep failed:", e); }
+  }
+  setInterval(tick, 60_000).unref();
   void tick();
 }
