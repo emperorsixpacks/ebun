@@ -1,4 +1,5 @@
 import Coingecko from "@coingecko/coingecko-typescript";
+import { parseCategories, parseCoin, parsePool, parseTokenInfo, parseTrades, type CategoryStat, type CoinFacts, type PoolFacts, type Pressure, type TokenProfile, type Trade } from "./analytics.js";
 import { num, type Maybe } from "./format.js";
 import { trackedFetch } from "./usage.js";
 import { takeaway } from "./takeaway.js";
@@ -15,6 +16,12 @@ export interface Stock {
   change7d: Maybe;
   volume24h: Maybe;
   liquidity: Maybe;
+  /** Fully diluted value and market cap, from CoinGecko's onchain token data. */
+  marketCap: Maybe;
+  /** Price change over the last hour in the stock's main pool. */
+  change1h: Maybe;
+  /** Buying and selling in the main pool over 24 hours. */
+  pressure24h: Pressure | null;
   takeaway: string;
 }
 
@@ -65,14 +72,23 @@ export const listStocks = () =>
     const onSolana = markets.filter((c) => mints.has(String(c.id)));
 
     // Onchain price, pool liquidity and volume for up to 30 mints per request.
-    const onchain = new Map<string, { price: Maybe; liquidity: Maybe; volume: Maybe }>();
+    const onchain = new Map<string, { price: Maybe; liquidity: Maybe; volume: Maybe; marketCap: Maybe; pool: PoolFacts | null }>();
     for (let i = 0; i < onSolana.length; i += 30) {
       const batch = onSolana.slice(i, i + 30).map((c) => mints.get(String(c.id))!);
       try {
-        const r = (await sdk().onchain.networks.tokens.multi.getAddresses(batch.join(","), { network: "solana" })) as {
-          data: { attributes: { address: string; price_usd?: string; total_reserve_in_usd?: string; volume_usd?: { h24?: string } } }[];
+        // include=top_pools returns each token's main pool in the same request: its price change, buying and selling, and age.
+        const r = (await sdk().onchain.networks.tokens.multi.getAddresses(batch.join(","), { network: "solana", include: "top_pools" })) as unknown as {
+          data: { attributes: { address: string; price_usd?: string; total_reserve_in_usd?: string; market_cap_usd?: string; fdv_usd?: string; volume_usd?: { h24?: string } }; relationships?: { top_pools?: { data?: { id: string }[] } } }[];
+          included?: { id: string; attributes: Record<string, unknown> }[];
         };
-        for (const d of r.data) onchain.set(d.attributes.address, { price: num(d.attributes.price_usd), liquidity: num(d.attributes.total_reserve_in_usd), volume: num(d.attributes.volume_usd?.h24) });
+        const pools = new Map((r.included ?? []).map((p) => [p.id, p.attributes]));
+        for (const d of r.data) {
+          const poolId = d.relationships?.top_pools?.data?.[0]?.id;
+          onchain.set(d.attributes.address, {
+            price: num(d.attributes.price_usd), liquidity: num(d.attributes.total_reserve_in_usd), volume: num(d.attributes.volume_usd?.h24),
+            marketCap: num(d.attributes.market_cap_usd) ?? num(d.attributes.fdv_usd), pool: poolId && pools.has(poolId) ? parsePool(pools.get(poolId)) : null,
+          });
+        }
       } catch (e) {
         console.error("onchain batch failed:", e instanceof Error ? e.message : e);
       }
@@ -83,12 +99,15 @@ export const listStocks = () =>
       const oc = onchain.get(address);
       const facts = {
         symbol: String(c.symbol),
-        change24h: num(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h),
+        // Many stocks have no 24h change in the market list; their main pool's own 24h change fills the gap.
+        change24h: num(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h) ?? oc?.pool?.change24h ?? null,
         change7d: num(c.price_change_percentage_7d_in_currency),
         volume24h: oc?.volume ?? num(c.total_volume),
         liquidity: oc?.liquidity ?? null,
+        pressure24h: oc?.pool?.pressure24h ?? null,
       };
-      return { id: String(c.id), name: String(c.name), image: typeof c.image === "string" ? c.image : null, address, price: oc?.price ?? num(c.current_price), ...facts, takeaway: takeaway(facts) };
+      const { pressure24h, ...base } = facts;
+      return { id: String(c.id), name: String(c.name), image: typeof c.image === "string" ? c.image : null, address, price: oc?.price ?? num(c.current_price), ...base, marketCap: oc?.marketCap ?? num(c.market_cap), change1h: oc?.pool?.change1h ?? null, pressure24h, takeaway: takeaway(facts) };
     }).sort((a, b) => (b.volume24h ?? -1) - (a.volume24h ?? -1));
   });
 
@@ -104,17 +123,28 @@ const SERIES: Record<Range, { timeframe: "hour" | "day"; limit: number }> = {
   "90d": { timeframe: "day", limit: 90 },
 };
 
-/** Closing prices from the onchain OHLCV, oldest first. */
-export const priceSeries = (address: string, range: Range) =>
+const DAYS: Record<Range, string> = { "24h": "1", "7d": "7", "30d": "30", "90d": "90" };
+
+/**
+ * Closing prices, oldest first. They come from the onchain OHLCV; when a stock has too little onchain history for a chart,
+ * CoinGecko's coin-level market chart fills in, so fewer stocks show "not available".
+ */
+export const priceSeries = (address: string, range: Range, coinId?: string) =>
   cached(`ohlcv:${address}:${range}`, 5 * 60_000, async (): Promise<Point[]> => {
     const { timeframe, limit } = SERIES[range];
-    const r = (await sdk().onchain.networks.tokens.ohlcv.getTimeframe(timeframe, { network: "solana", token_address: address, limit })) as {
-      data: { attributes: { ohlcv_list: number[][] } };
-    };
-    return r.data.attributes.ohlcv_list
-      .filter((row) => Number.isFinite(row[0]) && Number.isFinite(row[4]))
-      .map((row) => ({ t: row[0]!, c: row[4]! }))
-      .sort((a, b) => a.t - b.t);
+    let onchain: Point[] = [];
+    try {
+      const r = (await sdk().onchain.networks.tokens.ohlcv.getTimeframe(timeframe, { network: "solana", token_address: address, limit })) as {
+        data: { attributes: { ohlcv_list: number[][] } };
+      };
+      onchain = r.data.attributes.ohlcv_list
+        .filter((row) => Number.isFinite(row[0]) && Number.isFinite(row[4]))
+        .map((row) => ({ t: row[0]!, c: row[4]! }))
+        .sort((a, b) => a.t - b.t);
+    } catch (e) { if (!coinId) throw e; }
+    if (onchain.length >= 3 || !coinId) return onchain;
+    const mc = (await sdk().coins.marketChart.get(coinId, { vs_currency: "usd", days: DAYS[range] })) as unknown as { prices: number[][] };
+    return mc.prices.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => ({ t: p[0]!, c: p[1]! }));
   });
 
 export interface Detail {
@@ -163,3 +193,31 @@ export const dailyCandles = (address: string, days = 14) =>
       .map((row) => ({ t: row[0]!, c: row[4]!, v: Number.isFinite(row[5]) ? row[5]! : 0 }))
       .sort((a, b) => a.t - b.t);
   });
+
+
+export interface Profile extends TokenProfile, CoinFacts { categories: string[] }
+
+/** The longer view of one stock: market cap, rank and distance from its high (coin data), plus safety score parts, holder spread and issuer controls (token info). */
+export const stockProfile = (s: Pick<Stock, "id" | "address">) =>
+  cached(`profile:${s.address}`, 10 * 60_000, async (): Promise<Profile> => {
+    const [info, coin] = await Promise.allSettled([
+      sdk().onchain.networks.tokens.info.get(s.address, { network: "solana" }) as unknown as Promise<{ data: { attributes: Record<string, unknown> } }>,
+      sdk().coins.getID(s.id, { localization: false, tickers: false, community_data: false, developer_data: false }) as unknown as Promise<Record<string, unknown>>,
+    ]);
+    const token = parseTokenInfo(info.status === "fulfilled" ? info.value.data.attributes : null);
+    const facts = parseCoin(coin.status === "fulfilled" ? coin.value : null);
+    const cats = coin.status === "fulfilled" && Array.isArray(coin.value.categories) ? (coin.value.categories as unknown[]).filter((c): c is string => typeof c === "string").slice(0, 4) : [];
+    return { ...token, ...facts, categories: cats };
+  });
+
+/** The latest trades of a stock, from CoinGecko's onchain trade feed. Kept for 30 seconds. */
+export const recentTrades = (address: string) =>
+  cached(`trades:${address}`, 30_000, async (): Promise<Trade[]> => {
+    const r = (await sdk().onchain.networks.tokens.trades.get(address, { network: "solana" })) as unknown as { data: unknown };
+    return parseTrades(r.data, address);
+  });
+
+/** Market-wide numbers for the tokenized-stock categories on CoinGecko. */
+export const categoryStats = () =>
+  cached("categories", 30 * 60_000, async (): Promise<Record<string, CategoryStat>> =>
+    parseCategories(await sdk().coins.categories.get({ order: "market_cap_desc" }), ["tokenized-stock", CATEGORY]));

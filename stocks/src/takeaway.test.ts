@@ -24,3 +24,10 @@ test("missing numbers are skipped, never invented", () => {
   assert.equal(t, "X is up 2.00% over 7 days.");
   assert.doesNotMatch(t, /traded|Liquidity/);
 });
+
+test("the takeaway adds who is buying or selling when CoinGecko has the counts", () => {
+  const f = { symbol: "tslax", change24h: 0.5, change7d: -13, volume24h: 1, liquidity: 2_000_000 };
+  assert.match(takeaway({ ...f, pressure24h: { buys: 900, sells: 300, buyers: 90, sellers: 60 } }), /Buys outnumbered sells 900 to 300 in 24h\.$/);
+  assert.equal(takeaway({ ...f, pressure24h: null }), takeaway(f), "no counts, no sentence");
+  assert.equal(takeaway({ ...f, pressure24h: { buys: 10, sells: 2, buyers: 1, sellers: 1 } }), takeaway(f), "too little trading to say");
+});

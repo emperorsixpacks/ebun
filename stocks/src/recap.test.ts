@@ -4,7 +4,7 @@ import { recapText } from "./recap.js";
 import type { Stock } from "./data.js";
 
 const s = (symbol: string, change7d: number | null, volume24h: number | null = 1000): Stock => ({
-  id: symbol, symbol, name: symbol, image: null, address: "a", price: 10, change24h: 0, change7d, volume24h, liquidity: 1e6, takeaway: "",
+  id: symbol, symbol, name: symbol, image: null, address: "a", price: 10, change24h: 0, change7d, volume24h, liquidity: 1e6, marketCap: null, change1h: null, pressure24h: null, takeaway: "",
 });
 const all = [s("aaax", 8), s("bbbx", -5), s("cccx", 2, 9_000_000), s("dddx", null)];
 

@@ -1,4 +1,5 @@
-export { listStocks, findStock, priceSeries, type Stock } from "./data.js";
+export { listStocks, findStock, priceSeries, stockProfile, recentTrades, categoryStats, type Stock, type Profile } from "./data.js";
+export { pressureSentence, type Pressure, type Trade, type CategoryStat } from "./analytics.js";
 export { takeaway } from "./takeaway.js";
 export { chartSvg, RANGES, isRange, type Range } from "./chart.js";
 export { recapText } from "./recap.js";

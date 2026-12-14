@@ -4,7 +4,7 @@ import { listCardSvg, stockCardSvg, wrap } from "./share.js";
 import { toGif, toPng } from "./render.js";
 import type { Stock } from "./data.js";
 
-const stock: Stock = { id: "nvidia-xstock", symbol: "nvdax", name: "NVIDIA xStock", image: null, address: "a", price: 127.67, change24h: -0.1, change7d: -4.6, volume24h: 2_170_000, liquidity: 3_950_000, takeaway: "NVDAX is flat today (-0.13%), down 4.63% over 7 days." };
+const stock: Stock = { id: "nvidia-xstock", symbol: "nvdax", name: "NVIDIA xStock", image: null, address: "a", price: 127.67, change24h: -0.1, change7d: -4.6, volume24h: 2_170_000, liquidity: 3_950_000, marketCap: null, change1h: null, pressure24h: null, takeaway: "NVDAX is flat today (-0.13%), down 4.63% over 7 days." };
 const pts = Array.from({ length: 12 }, (_, i) => ({ t: 1000 + i * 3600, c: 130 - i * 0.3 + (i % 3) }));
 
 test("the stock card shows real figures and says 'not available' for missing detail", () => {

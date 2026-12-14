@@ -1,7 +1,8 @@
 import { esc, NA, pct, price, usd } from "./format.js";
 import { RANGES, type Range } from "./chart.js";
 import { ENDPOINT_PURPOSE, type Usage } from "./usage.js";
-import type { Stock } from "./data.js";
+import type { CategoryStat, Trade } from "./analytics.js";
+import type { Profile, Stock } from "./data.js";
 
 const CSS = `
 :root{--paper:#EEF1EA;--ink:#0F2A22;--soft:#4a6359;--mint:#1F7A50;--signal:#C8372D;--gold:#F0B429;--ground:#e2e7dc}
@@ -124,26 +125,64 @@ function legacy(html,b){const d=document.createElement('div');d.contentEditable=
 
 const cls = (v: number | null) => (v === null ? "" : v < 0 ? "down" : "up");
 
-export function dashboard(stocks: Stock[]): string {
+/** Share of 24h transactions that were buys, e.g. "56% buys", or the not-available text. */
+const buyShare = (s: Stock) => (s.pressure24h && s.pressure24h.buys + s.pressure24h.sells > 0 ? `${Math.round((s.pressure24h.buys / (s.pressure24h.buys + s.pressure24h.sells)) * 100)}% buys` : NA);
+
+const categoryLine = (cats: Record<string, CategoryStat>) => {
+  const part = (c?: CategoryStat) => (c ? `<b>${esc(c.name)}</b>: ${usd(c.marketCap)} market cap (<span class="${cls(c.change24h)}">${pct(c.change24h)}</span> in 24h), ${usd(c.volume24h)} traded in 24h` : "");
+  const parts = [part(cats["tokenized-stock"]), part(cats["xstocks-ecosystem"])].filter(Boolean);
+  return parts.length ? `<div class="card small">${parts.join('<br>')}<br><span class="soft">Category figures from CoinGecko, across every chain.</span></div>` : "";
+};
+
+export function dashboard(stocks: Stock[], cats: Record<string, CategoryStat> = {}): string {
   const rows = stocks
     .map(
       (s) => `<tr class="row" data-k="${esc(`${s.symbol} ${s.name}`.toLowerCase())}" onclick="location='/s/${encodeURIComponent(s.symbol)}'">
 <td><span class="name">${s.image ? `<img src="${esc(s.image)}" alt="" loading="lazy">` : ""}<span><b>${esc(s.name)}</b><br><span class="soft small">${esc(s.symbol.toUpperCase())}</span></span></span></td>
 <td>${price(s.price)}</td><td class="${cls(s.change24h)}">${pct(s.change24h)}</td><td class="${cls(s.change7d)}">${pct(s.change7d)}</td>
-<td>${usd(s.volume24h)}</td><td>${usd(s.liquidity)}</td><td class="take">${esc(s.takeaway)}</td></tr>`,
+<td>${usd(s.volume24h)}</td><td>${usd(s.liquidity)}</td><td>${buyShare(s)}</td><td class="take">${esc(s.takeaway)}</td></tr>`,
     )
     .join("");
   return shell(
     "Ebun Stocks: tokenized stocks on Solana",
     `<h1>Tokenized stocks on Solana</h1>
 <p class="soft">${stocks.length} stocks that trade onchain on Solana, with price, moves, volume and pool liquidity from CoinGecko. Each line is written from the numbers shown, nothing else. "${NA}" means CoinGecko has no value right now.</p>
+${categoryLine(cats)}
 <input id="q" placeholder="Search by name or ticker" autocomplete="off">
-<div class="card" style="overflow-x:auto"><table class="grid"><thead><tr><th>Stock</th><th>Price</th><th>24h</th><th>7d</th><th>24h volume</th><th>Pool liquidity</th><th style="text-align:left">Takeaway</th></tr></thead><tbody id="t">${rows}</tbody></table></div>
+<div class="card" style="overflow-x:auto"><table class="grid"><thead><tr><th>Stock</th><th>Price</th><th>24h</th><th>7d</th><th>24h volume</th><th>Pool liquidity</th><th>Buys, 24h</th><th style="text-align:left">Takeaway</th></tr></thead><tbody id="t">${rows}</tbody></table></div>
 <script>document.getElementById('q').oninput=e=>{const v=e.target.value.toLowerCase().trim();for(const r of document.querySelectorAll('#t tr'))r.style.display=r.dataset.k.includes(v)?'':'none'}</script>`,
   );
 }
 
-export function stockPage(s: Stock, range: Range, origin: string): string {
+const yesNo = (v: boolean | null) => (v === null ? NA : v ? "yes" : "no");
+const num0 = (v: number | null) => (v === null ? NA : v.toLocaleString("en-US", { maximumFractionDigits: 0 }));
+
+/** The extra CoinGecko panels on a stock page. Each is left out when CoinGecko had nothing for it. */
+function analyticsPanels(s: Stock, profile?: Profile, trades?: Trade[]): string {
+  const out: string[] = [];
+  const p = s.pressure24h;
+  if (p && p.buys + p.sells > 0) {
+    const total = p.buys + p.sells, buyPct = Math.round((p.buys / total) * 100);
+    out.push(`<h2>Buying and selling, 24h</h2><div class="card"><div style="display:flex;height:14px;border-radius:7px;overflow:hidden"><div style="width:${buyPct}%;background:var(--mint)"></div><div style="flex:1;background:var(--signal)"></div></div>
+<div class="stats" style="margin-top:12px">${`<div><span class="soft small">Buys</span><b class="up">${num0(p.buys)}</b></div><div><span class="soft small">Sells</span><b class="down">${num0(p.sells)}</b></div><div><span class="soft small">Buyers</span><b>${num0(p.buyers)}</b></div><div><span class="soft small">Sellers</span><b>${num0(p.sellers)}</b></div>`}</div>
+<p class="small soft">Transactions in the stock's main pool. ${s.change1h !== null ? `Price in the last hour: <span class="${cls(s.change1h)}">${pct(s.change1h)}</span>. ` : ""}From CoinGecko's onchain data.</p></div>`);
+  }
+  if (profile) {
+    const f = (label: string, v: string, c = "") => `<div><span class="soft small">${label}</span><b class="${c}">${esc(v)}</b></div>`;
+    out.push(`<h2>Size and history</h2><div class="card stats">${f("Market cap", usd(s.marketCap ?? profile.marketCap))}${f("CoinGecko rank", profile.rank === null ? NA : `#${num0(profile.rank)}`)}${f("From its high", pct(profile.athChangePct), cls(profile.athChangePct))}${f("30 days", pct(profile.change30d), cls(profile.change30d))}${f("1 year", pct(profile.change1y), cls(profile.change1y))}</div>`);
+    const d = profile.gtDetails;
+    out.push(`<h2>Safety, holders and who controls it</h2><div class="card stats">${f("CoinGecko safety score", profile.gtScore === null ? NA : `${Math.round(profile.gtScore)}/100`)}${f("Holders", num0(profile.holders))}${f("Top 10 wallets hold", profile.top10Pct === null ? NA : `${profile.top10Pct.toFixed(1)}%`)}${f("Issuer can create more", yesNo(profile.mintable))}${f("Issuer can freeze accounts", yesNo(profile.freezable))}</div>
+<p class="small soft">${d ? `Score parts: pool ${d.pool === null ? NA : Math.round(d.pool)}, trading ${d.transaction === null ? NA : Math.round(d.transaction)}, age ${d.creation === null ? NA : Math.round(d.creation)}, information ${d.info === null ? NA : Math.round(d.info)}, holders ${d.holders === null ? NA : Math.round(d.holders)} (each out of 100). ` : ""}A tokenized stock is issued by a company that can usually still create tokens and freeze accounts, so check who that is before you buy.${profile.website ? ` <a href="${esc(profile.website)}" rel="noopener">Issuer site</a>.` : ""}${profile.twitter ? ` <a href="https://x.com/${encodeURIComponent(profile.twitter)}" rel="noopener">@${esc(profile.twitter)}</a>.` : ""}</p>`);
+  }
+  if (trades && trades.length) {
+    out.push(`<h2>Latest trades</h2><div class="card"><table class="grid"><thead><tr><th>When (UTC)</th><th>Side</th><th>Size</th><th>Where</th></tr></thead><tbody>${trades
+      .map((t) => `<tr><td>${esc(t.at.slice(11, 19))}</td><td class="${t.kind === "buy" ? "up" : "down"}">${t.kind}</td><td>${usd(t.usd)}</td><td>${esc(t.dex || NA)}</td></tr>`)
+      .join("")}</tbody></table><p class="small soft">Trades of $100 or more, from CoinGecko's onchain trade feed.</p></div>`);
+  }
+  return out.join("\n");
+}
+
+export function stockPage(s: Stock, range: Range, origin: string, extra: { profile?: Profile; trades?: Trade[] } = {}): string {
   const k = encodeURIComponent(s.symbol);
   const page = `${origin}/s/${k}?range=${range}`;
   const embed = `${origin}/embed/${k}?range=${range}`;
@@ -164,6 +203,7 @@ export function stockPage(s: Stock, range: Range, origin: string): string {
 <div class="tabs">${tabs}</div>
 <iframe class="frame" src="/embed/${k}?range=${range}" title="${esc(s.name)} interactive chart"></iframe>
 ${shareBar(page, `${s.name} (${s.symbol.toUpperCase()}): ${s.takeaway}`, { still: emailPng, animated: emailGif, plain }, `/email/${k}?range=${range}`)}
+${analyticsPanels(s, extra.profile, extra.trades)}
 <h2>The share card</h2>
 <img class="card-img" src="${png}" alt="${esc(s.name)} share card" width="1200" height="630">
 <p class="small soft">Animated version for email and chats: <a href="${gif}">${gif}</a> · <a href="${png}&theme=dark">dark card</a></p>
@@ -253,9 +293,9 @@ export function usagePage(sources: { name: string; usage: Usage | null }[]): str
     const m = merged.get(e.endpoint) ?? { requests: 0, failed: 0 };
     merged.set(e.endpoint, { requests: m.requests + e.requests, failed: m.failed + e.failed });
   }
-  const forPurpose = (match: string) => [...merged].filter(([k]) => k.includes(match));
+  const forPurpose = (match: string, exact?: boolean) => [...merged].filter(([k]) => (exact ? k === match : k.includes(match)));
   const rows = ENDPOINT_PURPOSE.map((p) => {
-    const hits = forPurpose(p.match);
+    const hits = forPurpose(p.match, p.exact);
     const n = hits.reduce((a, [, v]) => a + v.requests, 0), f = hits.reduce((a, [, v]) => a + v.failed, 0);
     return `<tr><td style="text-align:left">${esc(p.product)}</td><td style="text-align:left"><code>${esc(p.match)}</code></td><td class="take" style="color:var(--ink)">${esc(p.purpose)}</td><td>${n.toLocaleString()}</td><td>${f ? `<span class="down">${f}</span>` : "0"}</td></tr>`;
   }).join("");

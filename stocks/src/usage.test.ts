@@ -8,6 +8,9 @@ test("endpoint names drop the version, the query, and any address or number", ()
   assert.equal(endpointOf("https://x/api/v3/onchain/networks/solana/tokens/XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB/ohlcv/day?limit=14"), "/onchain/networks/solana/tokens/:address/ohlcv/:timeframe");
   assert.equal(endpointOf("https://x/api/v3/onchain/networks/solana/tokens/multi/XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB,XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp"), "/onchain/networks/solana/tokens/multi/:addresses");
   assert.equal(endpointOf("https://x/api/v3/onchain/networks/solana/tokens/multi/XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB"), "/onchain/networks/solana/tokens/multi/:addresses");
+  assert.equal(endpointOf("https://x/api/v3/coins/tesla-xstock?localization=false"), "/coins/:id");
+  assert.equal(endpointOf("https://x/api/v3/coins/tesla-xstock/market_chart?days=90"), "/coins/:id/market_chart");
+  assert.equal(endpointOf("https://x/api/v3/coins/categories"), "/coins/categories");
   assert.equal(endpointOf("https://x/api/v3/coins/markets?category=xstocks-ecosystem"), "/coins/markets");
 });
 

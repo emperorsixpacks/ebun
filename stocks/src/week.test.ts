@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { weekFacts, weekStock } from "./week.js";
 import type { Candle, Stock } from "./data.js";
 
-const stock = (symbol: string, change7d: number | null): Stock => ({ id: symbol, symbol, name: symbol.toUpperCase(), image: null, address: symbol, price: 10, change24h: 0, change7d, volume24h: 1, liquidity: 1, takeaway: "" });
+const stock = (symbol: string, change7d: number | null): Stock => ({ id: symbol, symbol, name: symbol.toUpperCase(), image: null, address: symbol, price: 10, change24h: 0, change7d, volume24h: 1, liquidity: 1, marketCap: null, change1h: null, pressure24h: null, takeaway: "" });
 const days = (volumes: number[]): Candle[] => volumes.map((v, i) => ({ t: 1000 + i * 86400, c: 10 + i, v }));
 const prev = [100, 100, 100, 100, 100, 100, 100]; // 700 the week before
 

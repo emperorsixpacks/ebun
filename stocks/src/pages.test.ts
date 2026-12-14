@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emailBlock, emailPreviewPage, groupEmail, groupPage, stockEmail, stockPage, usagePage } from "./pages.js";
+import { dashboard, emailBlock, emailPreviewPage, groupEmail, groupPage, stockEmail, stockPage, usagePage } from "./pages.js";
 import type { Stock } from "./data.js";
 
-const s: Stock = { id: "t", symbol: "tslax", name: "Tesla <xStock>", image: null, address: "A1", price: 349.95, change24h: 0.1, change7d: -13.9, volume24h: 1_240_000, liquidity: 2_010_000, takeaway: "TSLAX is down 13.90% over 7 days." };
+const s: Stock = { id: "t", symbol: "tslax", name: "Tesla <xStock>", image: null, address: "A1", price: 349.95, change24h: 0.1, change7d: -13.9, volume24h: 1_240_000, liquidity: 2_010_000, marketCap: null, change1h: null, pressure24h: null, takeaway: "TSLAX is down 13.90% over 7 days." };
 
 test("a stock link unfolds into a card: preview tags point at the PNG, with a Twitter large card", () => {
   const html = stockPage(s, "7d", "https://stocks.example");
@@ -87,4 +87,37 @@ test("the CoinGecko usage page lists every endpoint with its live count", () => 
   assert.match(html, /<code>\/ohlc<\/code>[\s\S]*?<td>2<\/td>/);
   assert.match(html, /Counts for Ebun Pay could not be read/);
   assert.match(html, /<b>7<\/b>/);
+});
+
+const profile = { gtScore: 76.1, gtDetails: { pool: 57, transaction: 80, creation: 100, info: 100, holders: 87.5 }, holders: 71691, top10Pct: 66.75, mintable: true, freezable: false, website: "https://xstocks.com", twitter: "xStocksFi", rank: 338, marketCap: 57_560_409, athUsd: 496, athChangePct: -28.7, change30d: -8.8, change1y: -22.3, categories: [] };
+
+test("a stock page shows buying versus selling, size, safety and issuer controls, and the latest trades, all from CoinGecko", () => {
+  const html = stockPage({ ...s, pressure24h: { buys: 1216, sells: 1196, buyers: 345, sellers: 376 }, change1h: -0.89 }, "7d", "https://s.io", { profile, trades: [{ at: "2026-12-14T10:51:32Z", kind: "buy", usd: 396, dex: "raydium-clmm" }] });
+  assert.match(html, /Buying and selling, 24h/);
+  assert.match(html, /<b class="up">1,216<\/b>/);
+  assert.match(html, /Price in the last hour: <span class="down">-0\.89%/);
+  assert.match(html, /CoinGecko rank<\/span><b class="">#338/);
+  assert.match(html, /Top 10 wallets hold<\/span><b class="">66\.8%/);
+  assert.match(html, /Issuer can create more<\/span><b class="">yes/);
+  assert.match(html, /Issuer can freeze accounts<\/span><b class="">no/);
+  assert.match(html, /Score parts: pool 57, trading 80, age 100/);
+  assert.match(html, /Latest trades[\s\S]*10:51:32[\s\S]*raydium-clmm/);
+  assert.match(html, /href="https:\/\/x\.com\/xStocksFi"/);
+});
+
+test("with nothing from CoinGecko the extra panels are left out, not filled with guesses", () => {
+  const html = stockPage(s, "7d", "https://s.io");
+  assert.ok(!/Buying and selling, 24h|Size and history|Latest trades|Issuer can/.test(html));
+});
+
+test("an issuer site that isn't a web link is never rendered", () => {
+  const html = stockPage(s, "7d", "https://s.io", { profile: { ...profile, website: null, twitter: null } });
+  assert.ok(!/Issuer site/.test(html));
+});
+
+test("the dashboard shows category totals and each stock's share of buys", () => {
+  const html = dashboard([{ ...s, pressure24h: { buys: 300, sells: 100, buyers: 1, sellers: 1 } }], { "tokenized-stock": { name: "Tokenized Stocks", marketCap: 2.6e9, change24h: 0.27, volume24h: 3.96e8 } });
+  assert.match(html, /Tokenized Stocks<\/b>: \$2\.60B market cap/);
+  assert.match(html, /75% buys/);
+  assert.ok(!/Category figures/.test(dashboard([s])), "no category line without data");
 });

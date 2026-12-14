@@ -1,3 +1,4 @@
+import { pressureSentence, type Pressure } from "./analytics.js";
 import { pct, usd, type Maybe } from "./format.js";
 
 export interface Facts {
@@ -6,6 +7,8 @@ export interface Facts {
   change7d: Maybe;
   volume24h: Maybe;
   liquidity: Maybe;
+  /** Buying and selling in the main pool over 24h, when CoinGecko has it. */
+  pressure24h?: Pressure | null;
 }
 
 /**
@@ -30,6 +33,8 @@ export function takeaway(f: Facts): string {
     const turnover = f.volume24h / f.liquidity;
     if (turnover >= 0.5) sentence += `${sentence ? ". " : ""}It traded ${turnover.toFixed(1)}x its pool liquidity today, so prices may be jumpy`;
   }
+  const pressure = pressureSentence(f.pressure24h ?? null);
+  if (pressure) sentence += `${sentence ? ". " : `${s}: `}${pressure}`;
   if (f.liquidity !== null && f.liquidity < 250_000) {
     sentence += `${sentence ? ". " : `${s}: `}Liquidity is thin (${usd(f.liquidity)}), so large trades will move the price`;
   }

@@ -2,7 +2,7 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { chartSvg, isRange, type Range } from "./chart.js";
-import { cached, findStock, listStocks, priceSeries, stockDetail, type Stock } from "./data.js";
+import { cached, categoryStats, findStock, listStocks, priceSeries, recentTrades, stockDetail, stockProfile, type Stock } from "./data.js";
 import { dashboard, emailPreviewPage, embedPage, groupEmail, groupPage, stockEmail, stockPage, usagePage } from "./pages.js";
 import { coingeckoUsage, type Usage } from "./usage.js";
 import { isTheme, listCardSvg, stockCardSvg } from "./share.js";
@@ -29,13 +29,20 @@ app.get("/api/usage", (c) => c.json(coingeckoUsage()));
 app.get("/coingecko", async (c) => c.html(usagePage([{ name: "Ebun Stocks", usage: coingeckoUsage() }, ...(process.env.API_URL ? [{ name: "Ebun Pay", usage: await apiUsage() }] : [])])));
 
 app.get("/", async (c) => {
-  try { return c.html(dashboard(await listStocks())); } catch (e) { console.error(e); return failed(c); }
+  try {
+    // The category numbers are context; the page still works without them.
+    const [stocks, cats] = await Promise.all([listStocks(), categoryStats().catch(() => ({}))]);
+    return c.html(dashboard(stocks, cats));
+  } catch (e) { console.error(e); return failed(c); }
 });
 
 app.get("/s/:symbol", async (c) => {
   try {
     const s = await findStock(c.req.param("symbol"));
-    return s ? c.html(stockPage(s, rangeOf(c.req.query("range")), origin(c.req.url))) : c.text("No such stock.", 404);
+    if (!s) return c.text("No such stock.", 404);
+    // The longer view and the latest trades are extras: a failure leaves their panels out instead of failing the page.
+    const [profile, trades] = await Promise.all([stockProfile(s).catch(() => undefined), recentTrades(s.address).catch(() => undefined)]);
+    return c.html(stockPage(s, rangeOf(c.req.query("range")), origin(c.req.url), { profile, trades }));
   } catch (e) { console.error(e); return failed(c); }
 });
 
@@ -49,7 +56,7 @@ app.get("/api/stocks/:symbol/chart", async (c) => {
     if (!s) return c.json({ error: "No such stock." }, 404);
     const range = rangeOf(c.req.query("range"));
     c.header("Cache-Control", "public, max-age=120");
-    return c.json({ symbol: s.symbol, range, source: "CoinGecko", points: await priceSeries(s.address, range) });
+    return c.json({ symbol: s.symbol, range, source: "CoinGecko", points: await priceSeries(s.address, range, s.id) });
   } catch (e) { console.error(e); return c.json({ error: "CoinGecko data is unavailable right now." }, 502); }
 });
 
@@ -63,7 +70,7 @@ app.get("/embed/:name", async (c) => {
     const range = rangeOf(c.req.query("range"));
     if (!svg) return c.html(embedPage(s, range));
     // A failed series still returns a valid image saying the chart isn't available.
-    const points = await priceSeries(s.address, range).catch(() => []);
+    const points = await priceSeries(s.address, range, s.id).catch(() => []);
     c.header("Content-Type", "image/svg+xml; charset=utf-8");
     c.header("Cache-Control", "public, max-age=300");
     return c.body(chartSvg({ symbol: s.symbol, name: s.name, range, points }));
@@ -124,14 +131,14 @@ app.get("/share/:name", async (c) => {
   c.header("Cache-Control", "public, max-age=600");
   const send = (bytes: Uint8Array, type: string) => { c.header("Content-Type", type); return c.body(bytes as unknown as ArrayBuffer); };
   const theme = isTheme(c.req.query("theme")) ? (c.req.query("theme") as "light" | "dark") : "light";
-  const weeks = async (stocks: Stock[]) => Object.fromEntries(await Promise.all(stocks.slice(0, 8).map(async (s) => [s.address, await priceSeries(s.address, "7d").catch(() => [])] as const)));
+  const weeks = async (stocks: Stock[]) => Object.fromEntries(await Promise.all(stocks.slice(0, 8).map(async (s) => [s.address, await priceSeries(s.address, "7d", s.id).catch(() => [])] as const)));
   try {
     if (key === "market" && ext === "png") { const m = await biggestMoves(); return send(toPng(listCardSvg("Biggest moves this week", m, await weeks(m), theme)), "image/png"); }
     if (key === "list" && ext === "png") { const l = await picked(c.req.query("s")); return send(toPng(listCardSvg("My tokenized stocks", l, await weeks(l), theme)), "image/png"); }
     const s = await findStock(key);
     if (!s) return c.text("No such stock.", 404);
     const range = rangeOf(c.req.query("range"));
-    const [points, detail] = await Promise.all([priceSeries(s.address, range).catch(() => []), stockDetail(s.address).catch(() => undefined)]);
+    const [points, detail] = await Promise.all([priceSeries(s.address, range, s.id).catch(() => []), stockDetail(s.address).catch(() => undefined)]);
     if (ext === "png") return send(toPng(stockCardSvg(s, points, detail, range, 1, theme)), "image/png");
     const frames = 24;
     const gif = await cached(`gif:${s.address}:${range}:${theme}`, 10 * 60_000, async () =>
