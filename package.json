@@ -5,7 +5,8 @@
     "api",
     "bot",
     "miniapp",
-    "stocks"
+    "stocks",
+    "video"
   ],
   "scripts": {
     "dev:api": "npm run dev -w api",
@@ -15,6 +16,7 @@
     "build": "npm run build -w api && npm run build -w bot && npm run build -w miniapp && npm run build -w stocks && npm run build -w stocks",
     "typecheck": "npm run build -w api && npm run build -w stocks && npm run typecheck -w bot && npm run typecheck -w miniapp && npm run typecheck -w stocks",
     "test": "npm test -w api && npm test -w stocks",
-    "dev:stocks": "npm run dev -w stocks"
+    "dev:stocks": "npm run dev -w stocks",
+    "dev:video": "npm run studio -w video"
   }
 }
