@@ -1,4 +1,5 @@
 import Groq from "groq-sdk";
+import type { Turn } from "./session.js";
 import { categoryStats, dailyCandles, findStock, listStocks, recentTrades, signalsFor, stockProfile, whatsMoving, type Stock } from "@ebun/stocks";
 
 /**
@@ -18,9 +19,11 @@ Rules:
 - You may give a view ("worth a look", "I'd be careful") with the reasons from the data. You are not a financial adviser: say that in a few words when you recommend something.
 - To suggest the person follow a stock, call propose_watch; to stop following one, propose_unwatch; to turn price alerts or the weekly recap on or off, propose_setting. To suggest they look at buying, call propose_buy. These only show a button; the person decides. Nothing changes until the person taps. So after a proposal say "tap the button to confirm" and never say a setting was changed, or that you bought, sold, watched or removed anything.
 - If asked to predict a price or whether something will go up, say plainly that you can't predict it, then say what the data shows today.
+- Heavy trading against a pool's size is "heavily traded", not "thin". Say "Tap the button below to add GLDX", never "GLDX is now on your watchlist".
 - Call liquidity "thin" only when the data says so (a thin-liquidity signal, or a pool under $250,000). A pool of a few million dollars is not thin.
 - Don't invent an "upside" or "downside" the data doesn't show. List the facts that matter, then the risks.
 - Keep replies short and plain: a few sentences or a short list of lines starting with "- ". Plain text only: no asterisks, no bold, no tables, no headings. Put the symbol in capitals, like TSLAX.
+- This is a conversation: earlier messages are included. Use them to understand "it", "that one", "what about gold?", "yes, do that" or "the second one". If your last message offered a button and the person says yes, offer it again with the tool. Don't repeat what you already said; answer what is new.
 - If the question isn't about stocks or markets, say in one line that you help with bills and tokenized stocks.`;
 
 const fn = (name: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []): Groq.Chat.Completions.ChatCompletionTool => ({
@@ -135,14 +138,18 @@ export type Complete = (messages: Groq.Chat.Completions.ChatCompletionMessagePar
 
 const MAX_STEPS = 6;
 
+/** The model sometimes says a change is done when it has only offered a button. This catches that wording. */
+export const claimsDone = (t: string): boolean =>
+  /\b(is now|are now|has been|have been|was|were|i('ve| have)|successfully)\b[^.\n]*\b(added|removed|watching|watchlist|turned (on|off)|switched|updated|bought|purchased|unwatched|saved)\b/i.test(t);
+
 /** The loop: let the model call tools, hand back the results, and stop at its answer. Exported with the model call injected so it can be tested. */
-export async function analyse(question: string, userId: number, complete: Complete, deps: Deps): Promise<AnalystResult> {
-  const messages: Groq.Chat.Completions.ChatCompletionMessageParam[] = [{ role: "system", content: SYSTEM }, { role: "user", content: question }];
+export async function analyse(question: string, userId: number, complete: Complete, deps: Deps, history: Turn[] = []): Promise<AnalystResult> {
+  const messages: Groq.Chat.Completions.ChatCompletionMessageParam[] = [{ role: "system", content: SYSTEM }, ...history, { role: "user", content: question }];
   const proposals: Proposal[] = [], looked: string[] = [];
   for (let step = 0; step < MAX_STEPS; step++) {
     const msg = await complete(messages);
     const calls = msg.tool_calls ?? [];
-    if (!calls.length) return { text: plain(msg.content?.trim() ?? "") || "I couldn't find an answer in the data.", proposals, looked };
+    if (!calls.length) return { text: (proposals.length && claimsDone(msg.content ?? "") ? "Tap the button below to confirm." : plain(msg.content?.trim() ?? "")) || "I couldn't find an answer in the data.", proposals, looked };
     messages.push({ role: "assistant", content: msg.content ?? "", tool_calls: calls });
     for (const call of calls) {
       let out: unknown;
@@ -162,5 +169,5 @@ export function createAnalyst(apiKey: string, model: string, watched: Deps["watc
   const groq = new Groq({ apiKey });
   const deps = liveDeps(watched);
   const complete: Complete = async (messages) => (await groq.chat.completions.create({ model, temperature: 0.2, messages, tools: TOOLS, tool_choice: "auto" })).choices[0]!.message;
-  return (question: string, userId: number) => analyse(question, userId, complete, deps);
+  return (question: string, userId: number, history: Turn[] = []) => analyse(question, userId, complete, deps, history);
 }

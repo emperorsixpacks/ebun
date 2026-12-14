@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyse, plain, runTool, type Complete, type Deps, type Proposal } from "./analyst.js";
+import { analyse, claimsDone, plain, runTool, type Complete, type Deps, type Proposal } from "./analyst.js";
 import type { Stock } from "@ebun/stocks";
 
 const mk = (symbol: string, o: Partial<Stock> = {}): Stock => ({ id: symbol, symbol, name: symbol.toUpperCase() + " xStock", image: null, address: "A" + symbol, price: 100, change24h: 1, change7d: 2, volume24h: 1000, liquidity: 500_000, marketCap: 9e6, change1h: null, pressure24h: null, takeaway: "", ...o });
@@ -84,4 +84,15 @@ test("settings and unwatch are proposals too, with their values checked", async 
   assert.deepEqual(p.map((x) => x.kind), ["setting", "unwatch"]);
   assert.match(JSON.stringify(await runTool("propose_setting", JSON.stringify({ setting: "wallet", value: "off" }), 1, deps(), p)), /must be alerts or recap/);
   assert.equal(p.length, 2, "a bad setting adds nothing");
+});
+
+test("an offered button is never described as already done", async () => {
+  assert.ok(claimsDone("GLDX is now on your watchlist. Let me know if you'd like more."));
+  assert.ok(claimsDone("Alerts have been turned off."));
+  assert.ok(claimsDone("I've added it to your list."));
+  assert.ok(!claimsDone("Tap the button below to add GLDX to your watchlist."));
+  assert.ok(!claimsDone("GLDX has about $985K of pool liquidity."));
+  const script = [reply(null, [call("c1", "propose_watch", { symbol: "spyx" })]), reply("SPYX is now on your watchlist.")];
+  const res = await analyse("yes", 1, (async () => script.shift()) as never, deps());
+  assert.equal(res.text, "Tap the button below to confirm.");
 });

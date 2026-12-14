@@ -1,5 +1,6 @@
 import Groq from "groq-sdk";
 import { CURRENCIES, createBill, type Bill, type Target } from "@ebun/api";
+import type { Turn } from "./session.js";
 
 const SYSTEM = `You are Ebun, a Telegram assistant that helps people create payment bills priced in a local currency (${CURRENCIES.join(", ")}). Payers later settle in any Solana token; whoever made the bill (a shop or just a friend splitting a cost) receives USDC.
 When the user describes something they are owed (e.g. "bill Tunde 15k naira for lunch"), call create_bill. Expand shorthand like "15k" to 15000.
@@ -10,7 +11,8 @@ Splitting:
 - People tagged with @ in the message are handled separately and are the only ones charged; just give the total and currency, and ignore tags.
 - If the user is one of the people splitting and should not pay themselves ("I'm in too", "including me", "my share is covered"), set creator_in to true. For allocations, instead mark the user's own entry with mine true. When creator_in is true, shares counts the user too.
 - If the money should go to a different wallet than the user's own ("pay it to 9Wz…", "send to this address"), set pay_to to that address exactly; never invent one.
-If amount or currency is missing or ambiguous, ask one short question instead of guessing. For anything unrelated, reply briefly and steer back to bills.`;
+If amount or currency is missing or ambiguous, ask one short question instead of guessing. For anything unrelated, reply briefly and steer back to bills.
+Earlier messages in this conversation may be included. Use them to resolve "it", "that", "make it 20k", "same again" and similar. If the earlier messages were about stocks and this one is too, don't create a bill.`;
 
 const tools: Groq.Chat.Completions.ChatCompletionTool[] = [
   {
@@ -54,12 +56,13 @@ export interface AgentResult {
 export function createAgent(apiKey: string, model: string) {
   const groq = new Groq({ apiKey });
 
-  return async function run(userId: number, text: string, chatId?: number, tagged: { targets: Target[]; selfTagged: boolean } = { targets: [], selfTagged: false }): Promise<AgentResult> {
+  return async function run(userId: number, text: string, chatId?: number, tagged: { targets: Target[]; selfTagged: boolean } = { targets: [], selfTagged: false }, history: Turn[] = []): Promise<AgentResult> {
     const res = await groq.chat.completions.create({
       model,
       temperature: 0,
       messages: [
         { role: "system", content: SYSTEM },
+        ...history,
         { role: "user", content: text },
       ],
       tools,

@@ -2,6 +2,7 @@ import { Bot, InlineKeyboard, type Context } from "grammy";
 import { billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent } from "./agent.js";
 import { createAnalyst } from "./analyst.js";
+import { loadSession, saveExchange, type Turn } from "./session.js";
 import { db } from "@ebun/api";
 import { findStock } from "@ebun/stocks";
 import { inlineStocks, registerStocks } from "./stocks.js";
@@ -54,10 +55,10 @@ export function createBot(cfg: BotConfig) {
   }
 
   /** The analyst: reads CoinGecko's data through its tools, answers, and offers buttons. It can't act by itself. */
-  async function ask(ctx: Context, question: string) {
+  async function ask(ctx: Context, question: string, history: Turn[] = [], remember?: (reply: string) => void) {
     await ctx.replyWithChatAction("typing");
     let res;
-    try { res = await analyst(question, ctx.from!.id); }
+    try { res = await analyst(question, ctx.from!.id, history); }
     catch (e) { console.error("analyst failed:", e instanceof Error ? e.message : e); return ctx.reply("I couldn't look that up just now. Try again in a moment."); }
     const kb = new InlineKeyboard();
     for (const p of res.proposals.slice(0, 3)) {
@@ -66,6 +67,9 @@ export function createBot(cfg: BotConfig) {
       else if (p.kind === "setting") kb.text(`Turn ${p.setting === "alerts" ? "alerts" : "the weekly recap"} ${p.value}`, `as:${p.setting}:${p.value}`).row();
       else if (cfg.webappUrl && ctx.chat?.type === "private") kb.webApp(`Look at buying ${p.symbol.toUpperCase()}`, `${cfg.webappUrl}/?buy=${p.symbol}`).row();
     }
+    // What the person will remember seeing, so "yes" or "do that" next turn makes sense to the agent.
+    const offered = res.proposals.map((p) => (p.kind === "setting" ? `turn ${p.setting} ${p.value}` : `${p.kind} ${p.symbol.toUpperCase()}`));
+    remember?.(offered.length ? `${res.text}\n[Buttons offered: ${offered.join(", ")}]` : res.text);
     const confirm = kb.inline_keyboard.length ? "\n\nTap the button to confirm." : "";
     const foot = res.looked.length ? "\n\nBased on CoinGecko data. Not financial advice." : "";
     return ctx.reply(res.text + confirm + foot, { reply_markup: kb.inline_keyboard.length ? kb : undefined });
@@ -91,7 +95,9 @@ export function createBot(cfg: BotConfig) {
 
   bot.command("ask", async (ctx) => {
     if (!ctx.match.trim()) return ctx.reply("Ask me about tokenized stocks, e.g. /ask what's moving today? or /ask compare NVDAX and SPYX");
-    return ask(ctx, ctx.match.trim());
+    const me = ctx.from!.id, q = ctx.match.trim();
+    const history = ctx.chat?.type === "private" ? await loadSession(me) : [];
+    return ask(ctx, q, history, (reply) => { if (ctx.chat?.type === "private") void saveExchange(me, history, q, reply); });
   });
 
   async function createFromText(ctx: Context, text: string) {
@@ -99,10 +105,15 @@ export function createBot(cfg: BotConfig) {
     const people = tagged(ctx);
     // The tags are handled separately, so the model sees the bill without them.
     const clean = people.targets.length || people.selfTagged ? text.replace(/@\w+/g, " ").replace(/\s+/g, " ").trim() : text;
-    const result = await agent(ctx.from!.id, clean, ctx.chat!.id, people);
+    // A private chat is a conversation: the agent sees the last few exchanges. In a group it sees only this message, so nothing leaks between chats.
+    const me = ctx.from!.id;
+    const history = ctx.chat?.type === "private" ? await loadSession(me) : [];
+    const keep = (reply: string) => { if (ctx.chat?.type === "private") void saveExchange(me, history, clean, reply); };
+    const result = await agent(me, clean, ctx.chat!.id, people, history);
     // Not a bill: it may be a question about stocks, which the analyst answers from CoinGecko's data.
-    if (!result.bill && result.noCall && !people.targets.length) return ask(ctx, clean);
-    if (!result.bill) return ctx.reply(result.text);
+    if (!result.bill && result.noCall && !people.targets.length) return ask(ctx, clean, history, keep);
+    if (!result.bill) { keep(result.text); return ctx.reply(result.text); }
+    keep(`Created a bill for ${result.bill.amount.toLocaleString()} ${result.bill.currency}${result.bill.note ? ` (${result.bill.note})` : ""}.`);
     return postBill(ctx, result.bill);
   }
 
