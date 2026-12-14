@@ -148,3 +148,17 @@ export const stockDetail = (address: string) =>
     }
     return { holders, holdersChange7d, topPool };
   });
+
+export interface Candle { t: number; c: number; v: number }
+
+/** Daily candles with volume, oldest first. Two weeks of them show this week's trading against last week's. */
+export const dailyCandles = (address: string, days = 14) =>
+  cached(`candles:${address}:${days}`, 30 * 60_000, async (): Promise<Candle[]> => {
+    const r = (await sdk().onchain.networks.tokens.ohlcv.getTimeframe("day", { network: "solana", token_address: address, limit: days })) as unknown as {
+      data: { attributes: { ohlcv_list: number[][] } };
+    };
+    return r.data.attributes.ohlcv_list
+      .filter((row) => Number.isFinite(row[0]) && Number.isFinite(row[4]))
+      .map((row) => ({ t: row[0]!, c: row[4]!, v: Number.isFinite(row[5]) ? row[5]! : 0 }))
+      .sort((a, b) => a.t - b.t);
+  });
