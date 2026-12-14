@@ -236,7 +236,9 @@ export function createBot(cfg: BotConfig) {
     const options = slots.filter((s) => claimable(s, me, ctx.from!.username));
     if (!options.length) return ctx.reply(`${card}\n\n${bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : slots.some((s) => s.userId !== null || s.username !== null) ? "This bill is for specific people, and you're not one of them." : "Every share has been taken."}`);
     // Say who it is from, since this message arrives in a private chat with no sign of where the link came from.
-    const from = `From ${await nameOf(bill.creatorId)}\n`;
+    // For a bill made in a group, name the group too. Telegram only tells us the title while the bot is still in it.
+    const group = bill.chatId !== null && bill.chatId < 0 ? await ctx.api.getChat(bill.chatId).then((c) => ("title" in c ? c.title : undefined)).catch(() => undefined) : undefined;
+    const from = `From ${await nameOf(bill.creatorId)}${group ? ` in the group “${group}”` : ""}\n`;
     const mine = bill.mode === "custom" ? "" : `Your share: ${options[0]!.amount.toLocaleString()} ${bill.currency}\n`;
     return ctx.reply(`${from}${mine}\n${card}`, {
       reply_markup: new InlineKeyboard().webApp(slots.length > 1 ? "Pay my share" : "Pay", `${cfg.webappUrl}/?bill=${bill.ref}`),
