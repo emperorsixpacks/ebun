@@ -47,6 +47,8 @@ const tools: Groq.Chat.Completions.ChatCompletionTool[] = [
 export interface AgentResult {
   text: string;
   bill?: Bill;
+  /** The model chose no tool: it wasn't a bill, so the message may be a question for the analyst. */
+  noCall?: boolean;
 }
 
 export function createAgent(apiKey: string, model: string) {
@@ -66,7 +68,7 @@ export function createAgent(apiKey: string, model: string) {
 
     const msg = res.choices[0]?.message;
     const call = msg?.tool_calls?.[0];
-    if (!call) return { text: msg?.content?.trim() || "Tell me what you're owed, e.g. “bill 15000 NGN for lunch”." };
+    if (!call) return { text: msg?.content?.trim() || "Tell me what you're owed, e.g. “bill 15000 NGN for lunch”.", noCall: true };
 
     // Model output is untrusted: createBill re-validates amount and currency.
     try {

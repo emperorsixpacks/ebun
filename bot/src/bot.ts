@@ -1,6 +1,9 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
 import { billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent } from "./agent.js";
+import { createAnalyst } from "./analyst.js";
+import { db } from "@ebun/api";
+import { findStock } from "@ebun/stocks";
 import { inlineStocks, registerStocks } from "./stocks.js";
 
 export interface BotConfig { token: string; groqKey: string; groqModel: string; webappUrl?: string; stocksUrl?: string }
@@ -8,6 +11,7 @@ export interface BotConfig { token: string; groqKey: string; groqModel: string; 
 export function createBot(cfg: BotConfig) {
   const bot = new Bot(cfg.token);
   const agent = createAgent(cfg.groqKey, cfg.groqModel);
+  const analyst = createAnalyst(cfg.groqKey, cfg.groqModel, async (id) => (await db().query<{ symbol: string }>("select symbol from watchlist where user_id = $1 order by added_at", [id])).rows.map((x) => x.symbol));
 
   bot.use(async (ctx, next) => {
     if (ctx.from) await upsertUser({ id: ctx.from.id, username: ctx.from.username, firstName: ctx.from.first_name });
@@ -49,12 +53,41 @@ export function createBot(cfg: BotConfig) {
     return { targets, selfTagged: selfTagged && targets.length > 0 };
   }
 
+  /** The analyst: reads CoinGecko's data through its tools, answers, and offers buttons. It can't act by itself. */
+  async function ask(ctx: Context, question: string) {
+    await ctx.replyWithChatAction("typing");
+    let res;
+    try { res = await analyst(question, ctx.from!.id); }
+    catch (e) { console.error("analyst failed:", e instanceof Error ? e.message : e); return ctx.reply("I couldn't look that up just now. Try again in a moment."); }
+    const kb = new InlineKeyboard();
+    for (const p of res.proposals.slice(0, 3)) {
+      if (p.kind === "watch") kb.text(`Watch ${p.symbol.toUpperCase()}`, `aw:${p.symbol}`).row();
+      else if (cfg.webappUrl && ctx.chat?.type === "private") kb.webApp(`Look at buying ${p.symbol.toUpperCase()}`, `${cfg.webappUrl}/?buy=${p.symbol}`).row();
+    }
+    const foot = res.looked.length ? "\n\nBased on CoinGecko data. Not financial advice." : "";
+    return ctx.reply(res.text + foot, { reply_markup: kb.inline_keyboard.length ? kb : undefined });
+  }
+
+  bot.callbackQuery(/^aw:([a-z0-9]{1,20})$/, async (ctx) => {
+    const s = await findStock(ctx.match[1]!);
+    if (!s) return ctx.answerCallbackQuery({ text: "I can't find that stock any more." });
+    await db().query("insert into watchlist (user_id, symbol) values ($1, $2) on conflict do nothing", [ctx.from.id, s.symbol.toLowerCase()]);
+    return ctx.answerCallbackQuery({ text: `Watching ${s.symbol.toUpperCase()}. You'll get alerts when it moves.` });
+  });
+
+  bot.command("ask", async (ctx) => {
+    if (!ctx.match.trim()) return ctx.reply("Ask me about tokenized stocks, e.g. /ask what's moving today? or /ask compare NVDAX and SPYX");
+    return ask(ctx, ctx.match.trim());
+  });
+
   async function createFromText(ctx: Context, text: string) {
     await ctx.replyWithChatAction("typing");
     const people = tagged(ctx);
     // The tags are handled separately, so the model sees the bill without them.
     const clean = people.targets.length || people.selfTagged ? text.replace(/@\w+/g, " ").replace(/\s+/g, " ").trim() : text;
     const result = await agent(ctx.from!.id, clean, ctx.chat!.id, people);
+    // Not a bill: it may be a question about stocks, which the analyst answers from CoinGecko's data.
+    if (!result.bill && result.noCall && !people.targets.length) return ask(ctx, clean);
     if (!result.bill) return ctx.reply(result.text);
     return postBill(ctx, result.bill);
   }
@@ -183,7 +216,7 @@ export function createBot(cfg: BotConfig) {
     return ctx.reply(`Done. Bills you create from now on pay out USDC to ${address.slice(0, 4)}…${address.slice(-4)}.\nPayments go straight to that wallet and can't be reversed, so check it's one you control. Bills you already made keep their old wallet.`);
   });
 
-  bot.command("help", (ctx) => ctx.reply("Set where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet.\nOrganising for someone else? Add “to <wallet address>” and the money goes straight there instead of to you.\n\nTokenized stocks: /stocks for the most traded, /stock nvda for one, /buy nvda to buy it with any token in your wallet, /watch nvda to track it (you'll get a message when it makes a big move; /alerts off to stop), /watchlist, /share to send a card to anyone (or type @with_ebun_bot tsla in any chat), and /recap for the week (it also arrives every Monday on its own; /recap off to stop)."));
+  bot.command("help", (ctx) => ctx.reply("Ask me about stocks any time: “what's moving today?” or /ask is NVDAX worth a look.\nSet where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet.\nOrganising for someone else? Add “to <wallet address>” and the money goes straight there instead of to you.\n\nTokenized stocks: /stocks for the most traded, /stock nvda for one, /buy nvda to buy it with any token in your wallet, /watch nvda to track it (you'll get a message when it makes a big move; /alerts off to stop), /watchlist, /share to send a card to anyone (or type @with_ebun_bot tsla in any chat), and /recap for the week (it also arrives every Monday on its own; /recap off to stop)."));
 
   bot.on("message:text", async (ctx) => {
     // In a group only react when someone mentions the bot; in private, every message is a request.

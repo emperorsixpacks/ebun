@@ -1,0 +1,154 @@
+import Groq from "groq-sdk";
+import { categoryStats, dailyCandles, findStock, listStocks, recentTrades, signalsFor, stockProfile, whatsMoving, type Stock } from "@ebun/stocks";
+
+/**
+ * The analyst answers questions about tokenized stocks using only what its tools return, and can PROPOSE a watch or a buy.
+ * It never acts: a proposal becomes a button the person taps. Buying is signed by them in the Mini App, so the agent can't spend anything.
+ */
+
+export type Proposal = { kind: "watch" | "buy"; symbol: string; name: string };
+export interface AnalystResult { text: string; proposals: Proposal[]; looked: string[] }
+
+const SYSTEM = `You are Ebun's market analyst for tokenized stocks on Solana. Your numbers come from CoinGecko, through your tools.
+Rules:
+- Answer only from tool results. Call tools before you give any number. If a value is null, say "not available". Never invent or estimate a number, and never state a price target or predict where a price is going.
+- Describe what the data shows and the trade-offs: moves, who is buying or selling, liquidity, how concentrated the holders are, and what the issuer can do (create more tokens, freeze accounts). Say when liquidity is thin.
+- You may give a view ("worth a look", "I'd be careful") with the reasons from the data. You are not a financial adviser: say that in a few words when you recommend something.
+- To suggest the person follow a stock, call propose_watch. To suggest they look at buying, call propose_buy. These only show a button; the person decides. Never say you bought, sold, or watched anything.
+- If asked to predict a price or whether something will go up, say plainly that you can't predict it, then say what the data shows today.
+- Call liquidity "thin" only when the data says so (a thin-liquidity signal, or a pool under $250,000). A pool of a few million dollars is not thin.
+- Don't invent an "upside" or "downside" the data doesn't show. List the facts that matter, then the risks.
+- Keep replies short and plain: a few sentences or a short list of lines starting with "- ". Plain text only: no asterisks, no bold, no tables, no headings. Put the symbol in capitals, like TSLAX.
+- If the question isn't about stocks or markets, say in one line that you help with bills and tokenized stocks.`;
+
+const fn = (name: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []): Groq.Chat.Completions.ChatCompletionTool => ({
+  type: "function", function: { name, description, parameters: { type: "object", properties, required } },
+});
+
+export const TOOLS: Groq.Chat.Completions.ChatCompletionTool[] = [
+  fn("market_overview", "The tokenized-stock market right now: category totals and the stocks that tripped a signal (big moves, unusual volume, price against buyers and sellers)."),
+  fn("list_stocks", "Rank the tokenized stocks by a measure. Use for questions like biggest movers, most traded, deepest liquidity.", {
+    sort_by: { type: "string", enum: ["change24h", "change7d", "volume24h", "liquidity", "marketCap"] },
+    direction: { type: "string", enum: ["desc", "asc"], description: "desc = highest first" },
+    min_liquidity_usd: { type: "number", description: "Skip stocks with less pool liquidity than this" },
+    limit: { type: "integer", minimum: 1, maximum: 15 },
+  }, ["sort_by"]),
+  fn("stock_detail", "Everything CoinGecko has on one stock: price and moves, volume, liquidity, market cap, buys and sells, holders, safety score, issuer controls, recent trades and signals.", { symbol: { type: "string", description: "Ticker or name, like nvdax or tesla" } }, ["symbol"]),
+  fn("my_watchlist", "The stocks this person already watches, with their current numbers."),
+  fn("propose_watch", "Suggest following a stock. Shows the person a Watch button; nothing happens until they tap it.", { symbol: { type: "string" } }, ["symbol"]),
+  fn("propose_buy", "Suggest looking at buying a stock. Shows a Buy button that opens the buy screen, where the person decides and signs. Nothing happens until then.", { symbol: { type: "string" } }, ["symbol"]),
+];
+
+const r = (v: number | null | undefined, d = 2) => (typeof v === "number" && Number.isFinite(v) ? Number(v.toFixed(d)) : null);
+
+const brief = (s: Stock) => ({
+  symbol: s.symbol.toUpperCase(), name: s.name, priceUsd: r(s.price, 4), change24hPct: r(s.change24h), change7dPct: r(s.change7d),
+  volume24hUsd: r(s.volume24h, 0), poolLiquidityUsd: r(s.liquidity, 0), marketCapUsd: r(s.marketCap, 0),
+});
+
+export interface Deps {
+  stocks: () => Promise<Stock[]>;
+  find: (q: string) => Promise<Stock | undefined>;
+  detail: (s: Stock) => Promise<Record<string, unknown>>;
+  moving: (all: Stock[]) => unknown;
+  categories: () => Promise<unknown>;
+  watched: (userId: number) => Promise<string[]>;
+}
+
+export const liveDeps = (watched: Deps["watched"]): Deps => ({
+  stocks: listStocks,
+  find: findStock,
+  watched,
+  categories: () => categoryStats().catch(() => ({})),
+  moving: (all) => whatsMoving(all, 8).map((m) => ({ symbol: m.stock.symbol.toUpperCase(), signals: m.signals.map((x) => x.text) })),
+  detail: async (s) => {
+    const [profile, trades, candles] = await Promise.all([stockProfile(s).catch(() => undefined), recentTrades(s.address).catch(() => undefined), dailyCandles(s.address, 8).catch(() => undefined)]);
+    const buys = trades?.filter((t) => t.kind === "buy") ?? [], sells = trades?.filter((t) => t.kind === "sell") ?? [];
+    return {
+      ...brief(s), change1hPct: r(s.change1h),
+      last24h: s.pressure24h ? { buys: s.pressure24h.buys, sells: s.pressure24h.sells, buyers: s.pressure24h.buyers, sellers: s.pressure24h.sellers } : null,
+      coingeckoRank: profile?.rank ?? null, fromAllTimeHighPct: r(profile?.athChangePct), change30dPct: r(profile?.change30d), change1yPct: r(profile?.change1y),
+      safetyScoreOutOf100: r(profile?.gtScore, 0), holders: profile?.holders ?? null, top10HoldersPct: r(profile?.top10Pct, 1),
+      issuerCanCreateMoreTokens: profile?.mintable ?? null, issuerCanFreezeAccounts: profile?.freezable ?? null,
+      recentLargeTrades: trades ? { buys: buys.length, sells: sells.length, buyUsd: r(buys.reduce((a, t) => a + t.usd, 0), 0), sellUsd: r(sells.reduce((a, t) => a + t.usd, 0), 0) } : null,
+      signals: signalsFor(s, { candles, profile }).map((x) => x.text),
+    };
+  },
+});
+
+const SORTS = { change24h: (s: Stock) => s.change24h, change7d: (s: Stock) => s.change7d, volume24h: (s: Stock) => s.volume24h, liquidity: (s: Stock) => s.liquidity, marketCap: (s: Stock) => s.marketCap } as const;
+
+/** Runs one tool call. The model's arguments are untrusted, so everything is checked here. */
+export async function runTool(name: string, rawArgs: string, userId: number, deps: Deps, proposals: Proposal[]): Promise<unknown> {
+  let a: Record<string, unknown> = {};
+  try { a = rawArgs ? JSON.parse(rawArgs) : {}; } catch { return { error: "Arguments were not valid JSON." }; }
+  switch (name) {
+    case "market_overview": {
+      const all = await deps.stocks();
+      return { stocksTracked: all.length, categories: await deps.categories(), moving: deps.moving(all) };
+    }
+    case "list_stocks": {
+      const key = String(a.sort_by) as keyof typeof SORTS;
+      if (!(key in SORTS)) return { error: `sort_by must be one of ${Object.keys(SORTS).join(", ")}.` };
+      const min = Number(a.min_liquidity_usd) || 0;
+      const limit = Math.min(15, Math.max(1, Math.trunc(Number(a.limit)) || 8));
+      const get = SORTS[key];
+      const rows = (await deps.stocks()).filter((s) => get(s) !== null && (s.liquidity ?? 0) >= min);
+      rows.sort((x, y) => (a.direction === "asc" ? 1 : -1) * ((get(x) as number) - (get(y) as number)));
+      return { sortedBy: key, direction: a.direction === "asc" ? "asc" : "desc", stocks: rows.slice(0, limit).map(brief) };
+    }
+    case "stock_detail": {
+      const s = await deps.find(String(a.symbol ?? ""));
+      return s ? deps.detail(s) : { error: "No tokenized stock matches that." };
+    }
+    case "my_watchlist": {
+      const syms = await deps.watched(userId);
+      if (!syms.length) return { watching: [] };
+      const all = await deps.stocks();
+      return { watching: syms.map((x) => { const s = all.find((y) => y.symbol.toLowerCase() === x); return s ? brief(s) : { symbol: x.toUpperCase(), note: "not available right now" }; }) };
+    }
+    case "propose_watch":
+    case "propose_buy": {
+      const s = await deps.find(String(a.symbol ?? ""));
+      if (!s) return { error: "No tokenized stock matches that." };
+      const kind = name === "propose_buy" ? "buy" : "watch";
+      if (!proposals.some((p) => p.kind === kind && p.symbol === s.symbol.toLowerCase())) proposals.push({ kind, symbol: s.symbol.toLowerCase(), name: s.name });
+      return { shown: `A ${kind} button for ${s.symbol.toUpperCase()} will be shown. The person decides.` };
+    }
+    default: return { error: `Unknown tool ${name}.` };
+  }
+}
+
+export type Complete = (messages: Groq.Chat.Completions.ChatCompletionMessageParam[]) => Promise<Groq.Chat.Completions.ChatCompletionMessage>;
+
+const MAX_STEPS = 6;
+
+/** The loop: let the model call tools, hand back the results, and stop at its answer. Exported with the model call injected so it can be tested. */
+export async function analyse(question: string, userId: number, complete: Complete, deps: Deps): Promise<AnalystResult> {
+  const messages: Groq.Chat.Completions.ChatCompletionMessageParam[] = [{ role: "system", content: SYSTEM }, { role: "user", content: question }];
+  const proposals: Proposal[] = [], looked: string[] = [];
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const msg = await complete(messages);
+    const calls = msg.tool_calls ?? [];
+    if (!calls.length) return { text: plain(msg.content?.trim() ?? "") || "I couldn't find an answer in the data.", proposals, looked };
+    messages.push({ role: "assistant", content: msg.content ?? "", tool_calls: calls });
+    for (const call of calls) {
+      let out: unknown;
+      try { out = await runTool(call.function.name, call.function.arguments, userId, deps, proposals); }
+      catch (e) { out = { error: `CoinGecko data is unavailable right now (${e instanceof Error ? e.message : "error"}).` }; }
+      if (!looked.includes(call.function.name)) looked.push(call.function.name);
+      messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(out).slice(0, 12_000) });
+    }
+  }
+  return { text: "That took more steps than I allow. Try a narrower question.", proposals, looked };
+}
+
+/** Telegram shows plain text as typed, so remove markdown the model adds anyway. */
+export const plain = (t: string): string => t.replace(/^\s*[*•]\s+/gm, "- ").replace(/\*\*|__|`|^#{1,6}\s+/gm, "");
+
+export function createAnalyst(apiKey: string, model: string, watched: Deps["watched"]) {
+  const groq = new Groq({ apiKey });
+  const deps = liveDeps(watched);
+  const complete: Complete = async (messages) => (await groq.chat.completions.create({ model, temperature: 0.2, messages, tools: TOOLS, tool_choice: "auto" })).choices[0]!.message;
+  return (question: string, userId: number) => analyse(question, userId, complete, deps);
+}
