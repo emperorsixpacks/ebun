@@ -16,7 +16,8 @@
     "check": "tsx --env-file-if-exists=../.env --env-file-if-exists=.env src/check.ts",
     "migrate": "tsx --env-file-if-exists=../.env --env-file-if-exists=.env src/migrate.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e": "tsx --env-file-if-exists=../.env --env-file-if-exists=.env src/e2e.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

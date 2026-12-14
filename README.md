@@ -46,9 +46,11 @@ CoinGecko data is what makes pay-with-any-token possible, and it is shown (with 
 | Stocks | `coins/markets` (category `xstocks-ecosystem`) | The list of tokenized stocks with price, 24h and 7d change, volume |
 | Stocks | `coins/list?include_platform=true` | Which of them have a Solana address |
 | Stocks | onchain `tokens/multi` | Pool liquidity and 24h volume, in batches |
-| Stocks | onchain `tokens/{address}/ohlcv/{timeframe}` | The price charts, and the weekly recap |
+| Stocks | onchain `tokens/{address}/ohlcv/{timeframe}` | The price charts, week sparklines, and the daily volume behind the weekly video |
+| Stocks | onchain `tokens/{address}/holders_chart` and `/pools` | Holder count and how it moved, and where the liquidity sits |
+| Buying | the same price, liquidity and safety endpoints | The stock and the token paying for it are both checked, and a swap that falls more than 3% short of CoinGecko's price is refused |
 
-Responses are cached, and if CoinGecko fails the last good copy is served. If a value is missing the UI says "not available", never a guess. Pages and images carry the text "Data from CoinGecko".
+Every request is counted by endpoint and listed with live numbers on the public page `/coingecko` of the stocks service (https://ebun-stocks.onrender.com/coingecko). Responses are cached, and if CoinGecko fails the last good copy is served for stock data. Payment quotes always use a fresh price and never a stale one. If a value is missing the UI says "not available", never a guess. Pages and images carry the text "Data from CoinGecko".
 
 ## How Solana is used
 - **Holdings:** token accounts are read straight from the chain for both the Token and Token-2022 programs, so the picker only offers what the wallet actually holds.
@@ -56,6 +58,11 @@ Responses are cached, and if CoinGecko fails the last good copy is served. If a 
 - **Non-custodial signing:** the payer signs in their own wallet over WalletConnect (Reown AppKit). We never see keys.
 - **Confirmation:** the server broadcasts the signed transaction and confirms it by the recipient's USDC balance change. A claimed-slot lock stops one share being paid twice.
 - **Tokenized stocks:** the Stocks product reads xStocks (SPL tokens) and their onchain pools on Solana.
+
+### Buying a tokenized stock
+In the bot, `/buy nvda` (or the Buy button on a stock) opens the Mini App. The first time, you read and accept a notice (stocks may be restricted where you live, and this is not financial advice); the API refuses quotes until you have. Then you pick $10, $25, $50 or $100, connect a wallet, and choose what to pay with from what the wallet actually holds. The server checks both the stock and your token against CoinGecko (liquidity, safety score, honeypot), asks Jupiter for the route, and builds one transaction: create your Token-2022 stock account if missing, swap, memo. It simulates the transaction, and shows you the price against CoinGecko's. You sign in your own wallet and the stock lands in it, so Ebun never holds it. The server confirms it by your stock balance rising by at least the quoted minimum.
+
+`npm run e2e -w api` runs both flows over HTTP against live CoinGecko, Jupiter and Solana data (nothing is signed), on a local database only.
 
 ## Ebun Stocks
 Live at **https://ebun-stocks.onrender.com**. A dashboard of tokenized stocks on Solana with price, 24h and 7d change, volume and pool liquidity. Each stock has a one-line takeaway written by rules from the fetched numbers only (no invented figures).
@@ -118,7 +125,7 @@ Needs Node 22+, a Postgres database (Neon works), and keys for CoinGecko, Groq, 
 - **"Open this in Telegram":** the Mini App only works when opened from the bot.
 
 ## Status and limits
-- Not yet verified with a real mainnet payment, or inside Telegram on a phone. Treat the payment path as untested on mainnet until you have tried it with a small amount.
+- Not yet verified with a real mainnet payment or stock purchase, or inside Telegram on a phone: quotes, simulation and every refusal path are tested against live data, but nothing has been signed and sent. Try it with $5 first.
 - The public Solana RPC is rate limited. Set `SOLANA_RPC_URL` to a private one for real use.
 - The stocks dashboard is a separate Render service (`ebun-stocks`), created in the Render dashboard rather than in `render.yaml`, because its CoinGecko key is a secret. Its build command is `npm install --include=dev -w stocks && npm run build -w stocks`, and its start command is `npm run start -w stocks`.
 - Link previews and the email GIF have been checked as image files, not yet inside Telegram, X or a real email client.
