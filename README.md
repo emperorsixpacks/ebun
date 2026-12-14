@@ -71,6 +71,14 @@ Showing numbers is the easy part. These are the places where a CoinGecko number 
 | Who gets a message | the same signals | The bot checks watched stocks every 15 minutes and sends the "watch" signals: once per kind of signal per stock per day, at most 6 a day, `/alerts off` to stop |
 | What the weekly video says | daily candles, holders | Rules write each scene from the numbers, nothing else |
 
+### The analyst (an agent that reads the data and suggests)
+
+Ask the bot about stocks in plain words ("what's moving today?", "is TSLAX worth a look?", "compare NVDAX and SPYX") or with `/ask`. A Groq model (`openai/gpt-oss-120b`) answers by calling read-only tools that return CoinGecko's numbers: a market overview, a ranking by any measure, one stock in full, and your watchlist. Its rules, in `bot/src/analyst.ts`:
+
+- It may only use what a tool returned, says "not available" for a missing value, and says plainly that it can't predict a price.
+- It can **propose** a watch or a buy. A proposal is only a button; you tap it. A buy opens the Mini App where you read the notice and sign yourself. The agent has no way to spend, sign or change anything on its own.
+- Tool arguments from the model are validated, a tool failure is handed back to the model as an error instead of crashing, and a run is capped at six steps.
+
 ## How Solana is used
 - **Holdings:** token accounts are read straight from the chain for both the Token and Token-2022 programs, so the picker only offers what the wallet actually holds.
 - **One-transaction swap and pay:** the route comes from Jupiter Swap V2 (`/build`, exact-in). The server builds the final transaction so the swap output goes to the recipient's USDC account, adds a memo `ebun:<quote id>`, and **simulates** it before the payer sees it.
