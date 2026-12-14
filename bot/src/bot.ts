@@ -1,5 +1,5 @@
 import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
-import { CURRENCIES, billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
+import { CURRENCIES, nameOf, billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent, looksLikeBill } from "./agent.js";
 import { createAnalyst } from "./analyst.js";
 import { planNotifications } from "./notify.js";
@@ -235,8 +235,10 @@ export function createBot(cfg: BotConfig) {
     if (slots.some((s) => s.payerId === me)) return ctx.reply(`${card}\n\nYou've already paid your share.`);
     const options = slots.filter((s) => claimable(s, me, ctx.from!.username));
     if (!options.length) return ctx.reply(`${card}\n\n${bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : slots.some((s) => s.userId !== null || s.username !== null) ? "This bill is for specific people, and you're not one of them." : "Every share has been taken."}`);
-    const mine = bill.mode === "custom" ? "" : `Your share: ${options[0]!.amount.toLocaleString()} ${bill.currency}\n\n`;
-    return ctx.reply(`${mine}${card}`, {
+    // Say who it is from, since this message arrives in a private chat with no sign of where the link came from.
+    const from = `From ${await nameOf(bill.creatorId)}\n`;
+    const mine = bill.mode === "custom" ? "" : `Your share: ${options[0]!.amount.toLocaleString()} ${bill.currency}\n`;
+    return ctx.reply(`${from}${mine}\n${card}`, {
       reply_markup: new InlineKeyboard().webApp(slots.length > 1 ? "Pay my share" : "Pay", `${cfg.webappUrl}/?bill=${bill.ref}`),
     });
   });
