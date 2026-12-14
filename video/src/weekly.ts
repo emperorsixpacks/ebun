@@ -39,6 +39,17 @@ type Sent = { ok: true; fileId: string } | { ok: false; error: string };
 
 /** Send a video: upload the file the first time, then reuse Telegram's copy of it for everyone else with the same video. */
 async function send(chat: number, video: string | { file: string; seconds: number }): Promise<Sent> {
+  let last: Sent = { ok: false, error: "not tried" };
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    last = await sendOnce(chat, video);
+    // Only network trouble is worth another go; Telegram's own answers (blocked, chat not found) will not change.
+    if (last.ok || !/fetch failed|ETIMEDOUT|ECONN|timeout|aborted|EAI_AGAIN/i.test(last.error)) return last;
+    await new Promise((r) => setTimeout(r, attempt * 3000));
+  }
+  return last;
+}
+
+async function sendOnce(chat: number, video: string | { file: string; seconds: number }): Promise<Sent> {
   const form = new FormData();
   form.set("chat_id", String(chat));
   form.set("caption", CAPTION);
