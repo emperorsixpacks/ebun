@@ -4,6 +4,7 @@ import { Amount, Attribution, Badge, Logo, Receipt, Skeleton, Ticket } from "./u
 import { PayPanel, type ReceiptData } from "./Pay";
 import { BuyScreen } from "./Buy";
 import { inTelegram, tg } from "./tg";
+import { copyText } from "./clipboard";
 import { walletConfigured } from "./wallet/appkit";
 
 type State =
@@ -25,6 +26,22 @@ function useBill(): State {
   return state;
 }
 
+/** The name and short wallet of whoever is paid. Tap it to copy the whole address and check it somewhere else. */
+function Recipient({ bill }: { bill: Bill }) {
+  const [copied, setCopied] = useState(false);
+  const short = bill.recipient.wallet ?? bill.recipient.address;
+  const full = bill.recipient.full;
+  if (!full) return <><b>{bill.recipient.name}</b>{short ? ` (${short})` : ""}</>;
+  return (
+    <>
+      <button type="button" className="copy" onClick={async () => { if (await copyText(full)) { setCopied(true); setTimeout(() => setCopied(false), 2500); } }} aria-label={`Copy ${bill.recipient.name}'s wallet address`}>
+        <b>{bill.recipient.name}</b>{short ? ` (${short})` : ""}
+      </button>
+      <span className="copied" role="status">{copied ? " Wallet address copied" : ""}</span>
+    </>
+  );
+}
+
 /** How the payment settles, in plain terms: about what it is in dollars (CoinGecko's rate) and exactly where it goes. */
 function Stub({ bill, amount }: { bill: Bill; amount: number }) {
   const dollars = bill.usdPerUnit === null ? null : amount * bill.usdPerUnit;
@@ -37,7 +54,7 @@ function Stub({ bill, amount }: { bill: Bill; amount: number }) {
         {dollars === null ? <b>Settles in USDC</b> : <><b>About {money(dollars)}</b> in USDC</>}
         {bill.currency !== "USD" && bill.usdPerUnit !== null ? `, at CoinGecko's rate of 1 ${bill.currency} = ${rate(bill.usdPerUnit)}` : ""}. You can pay with any token. The exact price is fixed when you pick one.
       </p>
-      <p>Goes straight to <b>{bill.recipient.name}</b>{bill.recipient.wallet || bill.recipient.address ? ` (${bill.recipient.wallet ?? bill.recipient.address})` : ""}. Ebun never holds it.</p>
+      <p>Goes straight to <Recipient bill={bill} />. Ebun never holds it.</p>
     </>
   );
 }
