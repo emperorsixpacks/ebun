@@ -13,7 +13,7 @@ startAlerts(bot, process.env.STOCKS_URL?.replace(/\/$/, ""), WEBAPP_URL);
 // The menu people see when they type "/". Registered here so it is always in step with what the bot can do.
 await bot.api.setMyCommands([
   { command: "bill", description: "Create a payment bill, e.g. /bill 15000 NGN lunch" },
-  { command: "qr", description: "A QR code for this bot, to share in person" },
+  { command: "qr", description: "Your pay-me QR code: anyone can pay you with any token" },
   { command: "wallet", description: "Set the wallet where you get paid in USDC" },
   { command: "ask", description: "Ask about tokenized stocks" },
   { command: "stocks", description: "The biggest moves among tokenized stocks" },

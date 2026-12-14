@@ -1,8 +1,9 @@
 import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
-import { billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
+import { CURRENCIES, billCard, cardKeyboard, claimable, reserved, createBill, getBill, getMembers, getSlots, hasPayoutWallet, joinBill, lockBill, parseInlineBill, refreshCard, setBillMessage, setPayoutWallet, upsertUser, type Bill, type Target } from "@ebun/api";
 import { createAgent, looksLikeBill } from "./agent.js";
 import { createAnalyst } from "./analyst.js";
 import { planNotifications } from "./notify.js";
+import { MAX_TRIES, PENDING_MINUTES, allowed, parsePayRequest, type Pending } from "./payme.js";
 import { qrPng } from "./qr.js";
 import { loadSession, saveExchange, type Turn } from "./session.js";
 import { db } from "@ebun/api";
@@ -29,7 +30,7 @@ export function createBot(cfg: BotConfig) {
     const slots = await getSlots(bill.ref);
     const card = billCard(bill, slots, await getMembers(bill.ref));
     const sent = await ctx.reply(inGroup(ctx) ? card : `${card}\n\nShare this link, or forward this message:\n${link(ctx, bill.ref)}`, {
-      reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!, slots) },
+      reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!, slots, cfg.webappUrl) },
     });
     await setBillMessage(bill.ref, sent.chat.id, sent.message_id);
     if (!inGroup(ctx)) await messagePeople(ctx, bill, slots);
@@ -137,10 +138,15 @@ export function createBot(cfg: BotConfig) {
     });
   });
 
-  // A QR code for the bot itself, for someone who wants to bill a person who hasn't met it yet.
+  // Your pay-me code: anyone who scans it says how much and pays you with any Solana token. Good for a freelancer or a shop counter.
   bot.command("qr", async (ctx) => {
-    const url = `https://t.me/${ctx.me.username}`;
-    return ctx.replyWithPhoto(new InputFile(await qrPng(url), "ebun.png"), { caption: `Scan to open Ebun and pay in any Solana token.\n${url}` });
+    if (inGroup(ctx)) return ctx.reply("Send /qr to me in a private chat.");
+    const me = ctx.from!.id;
+    if (!(await hasPayoutWallet(me))) return ctx.reply("Set where you get paid first: /wallet <address>. Then /qr gives you a code anyone can pay.");
+    const url = `https://t.me/${ctx.me.username}?start=to_${me}`;
+    return ctx.replyWithPhoto(new InputFile(await qrPng(url), "pay-me.png"), {
+      caption: `Your pay-me code. Anyone who scans it says how much and pays you with any Solana token. You get USDC in your wallet.\n${url}`,
+    });
   });
 
   bot.command("ask", async (ctx) => {
@@ -150,7 +156,38 @@ export function createBot(cfg: BotConfig) {
     return ask(ctx, q, history, (reply) => { if (ctx.chat?.type === "private") void saveExchange(me, history, q, reply); });
   });
 
+  /** People who scanned a pay-me code and are about to say how much, and how many requests each has made lately. */
+  const pending = new Map<number, Pending>();
+  const madeAt = new Map<number, number[]>();
+
+  /** The step after scanning a pay-me code: read the amount and make a bill for the person who is owed. Returns undefined to let the message be handled normally. */
+  async function payMeStep(ctx: Context, text: string) {
+    const me = ctx.from!.id, p = pending.get(me);
+    if (!p) return undefined;
+    if (Date.now() > p.until) { pending.delete(me); return undefined; }
+    if (/^\s*(cancel|stop|never ?mind|no)\s*$/i.test(text)) { pending.delete(me); return ctx.reply("Okay, cancelled."); }
+    const req = parsePayRequest(text);
+    if (!req) {
+      p.tries += 1;
+      if (p.tries >= MAX_TRIES) { pending.delete(me); return ctx.reply("I couldn't read an amount, so I've cancelled this. Scan the code again when you're ready."); }
+      return ctx.reply(`I couldn't read that. Write the amount and currency, like 15000 NGN lunch. Currencies: ${CURRENCIES.join(", ")}. Or say cancel.`);
+    }
+    const gate = allowed(madeAt.get(me) ?? [], Date.now());
+    if (!gate.ok) return ctx.reply("That's a lot of requests in the last hour. Try again a little later.");
+    try {
+      // The bill belongs to the person being paid, so the money goes to their wallet and they are told when it arrives.
+      const bill = await createBill({ creatorId: p.payeeId, currency: req.currency, amount: req.amount, note: req.note || `Payment to ${p.name}`, creatorIn: false });
+      pending.delete(me);
+      madeAt.set(me, [...gate.kept, Date.now()]);
+      const [slots, members] = await Promise.all([getSlots(bill.ref), getMembers(bill.ref)]);
+      return ctx.reply(`Paying ${p.name}\n\n${billCard(bill, slots, members)}`, {
+        reply_markup: cfg.webappUrl ? new InlineKeyboard().webApp("Pay", `${cfg.webappUrl}/?bill=${bill.ref}`) : undefined,
+      });
+    } catch (e) { return ctx.reply(`I couldn't make that request: ${(e as Error).message}`); }
+  }
+
   async function createFromText(ctx: Context, text: string) {
+    if (ctx.chat?.type === "private") { const handled = await payMeStep(ctx, text); if (handled) return handled; }
     await ctx.replyWithChatAction("typing");
     const people = tagged(ctx);
     // The tags are handled separately, so the model sees the bill without them.
@@ -172,6 +209,17 @@ export function createBot(cfg: BotConfig) {
     if (ref === "wallet") return ctx.reply("Send /wallet followed by the Solana address where you want to receive USDC.\nThen type @" + ctx.me.username + " 15000 NGN lunch in any chat to send a bill.");
     if (!ref) {
       return ctx.reply("Hi, I'm Ebun. I turn a bill into a link anyone can pay with any Solana token.\n\nSet where you get paid: /wallet <address>\nThen say what you're owed: “bill 15000 NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde”.\nIn any chat, type @" + ctx.me.username + " 15000 NGN lunch to send a bill, no need to add me.");
+    }
+    // A pay-me code: "to_<their id>". The person scanning says how much; the money goes to the code's owner.
+    const payee = /^to_(\d{1,15})$/.exec(ref);
+    if (payee) {
+      const payeeId = Number(payee[1]);
+      if (payeeId === ctx.from!.id) return ctx.reply("That's your own pay-me code. Show it to the person paying you, or send /qr to see it again.");
+      const who = (await db().query<{ first_name: string | null; username: string | null }>("select first_name, username from users where telegram_id = $1", [payeeId])).rows[0];
+      if (!who || !(await hasPayoutWallet(payeeId))) return ctx.reply("I can't find where to send that payment. Ask them for a new code.");
+      const name = who.first_name || (who.username ? `@${who.username}` : "them");
+      pending.set(ctx.from!.id, { payeeId, name, until: Date.now() + PENDING_MINUTES * 60_000, tries: 0 });
+      return ctx.reply(`Paying ${name}. How much?\nWrite the amount and currency, like 15000 NGN lunch.\nYou can pay with any Solana token. Currencies: ${CURRENCIES.join(", ")}.`);
     }
     const bill = await getBill(ref);
     if (!bill) return ctx.reply("I couldn't find that bill. Check the link or ask for a new one.");
