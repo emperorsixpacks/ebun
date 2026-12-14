@@ -23,10 +23,11 @@ export function wavSeconds(buf: Buffer): number | null {
 
 /**
  * Speak a line with Groq's text-to-speech and keep the audio in `dir`. The same text is never fetched twice.
- * Returns null when there is no key, the account hasn't accepted the model's terms, or the call fails, so the video still renders, silent, with captions.
+ * Returns null when voice is off (the default), there is no key, the account hasn't accepted the model's terms, or the call fails, so the video still renders, silent, with captions.
  */
 export async function speak(text: string, dir: string): Promise<Voice | null> {
-  const key = process.env.GROQ_API_KEY;
+  // Off unless asked for: set VIDEO_VOICE=1 once the Groq account has accepted the voice model's terms.
+  const key = process.env.VIDEO_VOICE === "1" ? process.env.GROQ_API_KEY : undefined;
   if (!key) return null;
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${createHash("sha1").update(`${MODEL}|${VOICE}|${text}`).digest("hex").slice(0, 16)}.wav`);
