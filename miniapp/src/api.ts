@@ -7,6 +7,7 @@ export interface Bill {
   ref: string; creatorName: string;
   /** Who gets the money. Not always the creator: a bill can pay out to any wallet. */
   recipient: { name: string; address?: string; wallet?: string; /** The whole address, for copying. */ full?: string; isCreator: boolean }; /** USD per 1 unit of the bill currency, from CoinGecko. null when unavailable. */ usdPerUnit: number | null; amount: number; currency: string; note: string;
+  /** When the bill stops being payable, and whether that has passed. */ expiresAt: string | null; expired: boolean;
   status: "collecting" | "open" | "paid" | "cancelled"; mode: "equal" | "custom" | "join";
   slots: Slot[]; members: string[]; youPaid: boolean;
 }

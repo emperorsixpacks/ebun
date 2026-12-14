@@ -44,6 +44,7 @@ function Recipient({ bill }: { bill: Bill }) {
 
 /** How the payment settles, in plain terms: about what it is in dollars (CoinGecko's rate) and exactly where it goes. */
 function Stub({ bill, amount }: { bill: Bill; amount: number }) {
+  const left = bill.expiresAt ? Math.max(1, Math.ceil((new Date(bill.expiresAt).getTime() - Date.now()) / 60_000)) : null;
   const dollars = bill.usdPerUnit === null ? null : amount * bill.usdPerUnit;
   const money = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: v < 0.1 ? 4 : 2 })}`;
   // A rate like 0.000726 needs its leading digits, not two decimals.
@@ -52,7 +53,7 @@ function Stub({ bill, amount }: { bill: Bill; amount: number }) {
     <>
       <p>
         {dollars === null ? <b>Settles in USDC</b> : <><b>About {money(dollars)}</b> in USDC</>}
-        {bill.currency !== "USD" && bill.usdPerUnit !== null ? `, at CoinGecko's rate of 1 ${bill.currency} = ${rate(bill.usdPerUnit)}` : ""}. You can pay with any token. The exact price is fixed when you pick one.
+        {bill.currency !== "USD" && bill.usdPerUnit !== null ? `, at CoinGecko's rate of 1 ${bill.currency} = ${rate(bill.usdPerUnit)}` : ""}. You can pay with any token. The exact price is fixed when you pick one.{left !== null && ` This bill stays open for ${left} more minute${left === 1 ? "" : "s"}.`}
       </p>
       <p>Goes straight to <Recipient bill={bill} />. Ebun never holds it.</p>
     </>
@@ -92,7 +93,7 @@ function BillScreen() {
   const slot = bill.mode === "custom" ? options.find((s) => s.id === picked) ?? (options.length === 1 ? options[0] : undefined) : options.find((s) => s.mine) ?? options[0];
   const done = paid || bill.youPaid;
   const settled = bill.status === "paid";
-  const open = bill.status === "open" && !done;
+  const open = bill.status === "open" && !done && !bill.expired;
   const paidCount = bill.slots.filter((s) => s.status === "paid" || s.status === "covered").length;
 
   if (receipt && slot) {
@@ -125,13 +126,15 @@ function BillScreen() {
         {slot ? <Amount value={slot.amount} currency={bill.currency} hero /> : <Amount value={bill.amount} currency={bill.currency} hero />}
         {split && <p className="small soft">{slot ? `Your share of ${bill.amount.toLocaleString()} ${bill.currency}. ` : ""}{paidCount} of {bill.slots.length} paid.</p>}
         {(done || settled || bill.status === "cancelled") && <p><Badge kind={done || settled ? "paid" : "blocked"}>{settled ? "All paid" : done ? "You've paid your share" : "Cancelled"}</Badge></p>}
+        {bill.expired && !done && !settled && <p><Badge kind="blocked">Expired</Badge></p>}
       </Ticket>
 
       {!bill.recipient.isCreator && bill.status !== "paid" && !done && (
         <p className="small soft">Your payment goes to <strong>{bill.recipient.name}</strong>, not to {bill.creatorName}. Check it's the wallet you expect.</p>
       )}
+      {bill.expired && !done && !settled && <p className="soft">This bill was only good for 30 minutes and that time has passed. Ask {bill.creatorName} to send a new one.</p>}
       {bill.status === "collecting" && <p className="soft">The host is still collecting people. Once they lock the split, open this link again to pay your share.</p>}
-      {bill.status === "open" && !done && bill.mode === "custom" && options.length > 1 && (
+      {open && bill.mode === "custom" && options.length > 1 && (
         <fieldset className="soft" style={{ border: 0, padding: 0 }}>
           <legend className="small">Which share is yours?</legend>
           {options.map((s) => (
@@ -141,8 +144,8 @@ function BillScreen() {
           ))}
         </fieldset>
       )}
-      {bill.status === "open" && !done && !slot && options.length === 0 && <p className="soft">{bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : bill.slots.some((x) => x.status === "open" && !x.claimable) ? "This bill is for specific people, and you're not one of them." : "Every share has been taken."}</p>}
-      {bill.status === "open" && !done && slot && (walletConfigured
+      {open && !slot && options.length === 0 && <p className="soft">{bill.mode === "join" ? "You didn't join this split, so there's no share for you to pay." : bill.slots.some((x) => x.status === "open" && !x.claimable) ? "This bill is for specific people, and you're not one of them." : "Every share has been taken."}</p>}
+      {bill.status === "open" && !done && !bill.expired && slot && (walletConfigured
         ? <PayPanel key={slot.id} bill={bill} slotId={slot.id} amount={slot.amount} name={bill.recipient.name} onPaid={setReceipt} />
         : <p className="small soft">Wallet connection isn't set up yet.</p>)}
       <Attribution />
