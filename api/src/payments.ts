@@ -4,6 +4,7 @@ import { refreshCard } from "./card.js";
 import { env } from "./env.js";
 import { HttpError } from "./errors.js";
 import { notifyTelegram } from "./notify.js";
+import { describePayment, listPayments } from "./records.js";
 import { merchantUsdcDelta } from "./pricing.js";
 import { connection } from "./solana.js";
 import { verifySignedTx } from "./verify.js";
@@ -68,7 +69,7 @@ async function settle(q: QuoteRow) {
   const client = await db().connect();
   try {
     await client.query("begin");
-    await client.query("update quotes set status = 'confirmed' where id = $1", [q.id]);
+    await client.query("update quotes set status = 'confirmed', confirmed_at = now() where id = $1", [q.id]);
     await client.query("update bill_slots set status = 'paid' where id = $1", [q.slot_id]);
     // The bill closes once no share is left to pay. Every share went straight to the merchant's wallet.
     await client.query(
@@ -86,7 +87,9 @@ async function settle(q: QuoteRow) {
   if (bill) {
     const left = (await db().query<{ n: string; total: string }>("select count(*) filter (where status in ('open','pending')) n, count(*) total from bill_slots where bill_ref = $1", [bill.ref])).rows[0]!;
     const progress = Number(left.total) > 1 ? ` (${Number(left.total) - Number(left.n)} of ${left.total} done)` : "";
-    void notifyTelegram(bill.creatorId, `Paid${progress}: ${bill.note || "Payment request"}\nhttps://solscan.io/tx/${q.signature}`);
+    const detail = (await listPayments(bill.creatorId, { limit: 1, search: undefined }).catch(() => []))[0];
+    const what = detail && detail.ref === bill.ref ? describePayment(detail) : bill.note || "Payment request";
+    void notifyTelegram(bill.creatorId, `✅ Paid${progress}\n${what}\nhttps://solscan.io/tx/${q.signature}`);
     void refreshCard(bill.ref);
   }
   return { status: "confirmed" as const, signature: q.signature! };

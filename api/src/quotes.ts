@@ -5,7 +5,7 @@ import { db } from "./db.js";
 import { pickSlot } from "./bills.js";
 import { env } from "./env.js";
 import { HttpError } from "./errors.js";
-import { tokenInfo, tokenSafety, usdPerFiat } from "./coingecko.js";
+import { tokenInfo, tokenSafety, tokensData, usdPerFiat } from "./coingecko.js";
 import { jupBuild, type JupBuild } from "./jupiter.js";
 import { riskReason } from "./risk.js";
 import { SOL_MINT } from "./tokens.js";
@@ -103,15 +103,18 @@ export async function issueQuote(a: { billRef: string; payerId: number; payerWal
     minOut = BigInt(build.otherAmountThreshold);
   }
 
+  // Keep what they paid with, so the payment can be listed and searched later. A missing symbol never blocks a payment.
+  const symbol = direct ? "USDC" : inMint.toBase58() === SOL_MINT ? "SOL" : (await tokensData([inMint.toBase58()]).catch(() => ({} as Record<string, { symbol?: string }>)))[inMint.toBase58()]?.symbol ?? null;
+
   const cu = await sizeComputeBudget(payer, blockhash, instructions, tables);
   const tx = assemble({ payer, blockhash, cuLimit: cu, instructions, tables });
   if (tx.serialize().length > 1232) throw new HttpError(422, "That route is too large for one transaction. Try another token.");
 
   const expiresAt = new Date(Date.now() + e.QUOTE_TTL_SECONDS * 1000);
   await db().query(
-    `insert into quotes (id, slot_id, bill_ref, payer_id, payer_wallet, input_mint, in_amount, usdc_required, min_out, merchant_wallet, message_b64, expires_at)
-     values ($1,$12,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [quoteId, bill.ref, a.payerId, payer.toBase58(), inMint.toBase58(), inAmount.toString(), required.toString(), minOut.toString(), merchant.toBase58(), Buffer.from(tx.message.serialize()).toString("base64"), expiresAt, slot.id],
+    `insert into quotes (id, slot_id, bill_ref, payer_id, payer_wallet, input_mint, in_amount, usdc_required, min_out, merchant_wallet, message_b64, expires_at, input_symbol, input_decimals)
+     values ($1,$12,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$14)`,
+    [quoteId, bill.ref, a.payerId, payer.toBase58(), inMint.toBase58(), inAmount.toString(), required.toString(), minOut.toString(), merchant.toBase58(), Buffer.from(tx.message.serialize()).toString("base64"), expiresAt, slot.id, symbol, decimals],
   );
 
   return {
