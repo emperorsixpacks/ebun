@@ -45,9 +45,14 @@ CoinGecko data is what makes pay-with-any-token possible, and it is shown (with 
 | Risk flags | onchain `networks/solana/tokens/{address}/info` | GeckoTerminal safety score and honeypot flag, which decide whether a token is blocked |
 | Stocks | `coins/markets` (category `xstocks-ecosystem`) | The list of tokenized stocks with price, 24h and 7d change, volume |
 | Stocks | `coins/list?include_platform=true` | Which of them have a Solana address |
-| Stocks | onchain `tokens/multi` | Pool liquidity and 24h volume, in batches |
+| Stocks | onchain `tokens/multi` with `include=top_pools` | Pool liquidity and volume, plus each stock's main pool in the same request: its price change (fills the missing 24h change for 20+ stocks), buys and sells, and buyer and seller counts. Market cap too. |
 | Stocks | onchain `tokens/{address}/ohlcv/{timeframe}` | The price charts, week sparklines, and the daily volume behind the weekly video |
 | Stocks | onchain `tokens/{address}/holders_chart` and `/pools` | Holder count and how it moved, and where the liquidity sits |
+| Stocks | `coins/{id}` | Market cap rank, distance from the all-time high, 30-day and 1-year moves |
+| Stocks | `coins/categories` | Market cap, 24h change and volume of the whole tokenized-stocks category, on the dashboard |
+| Stocks | `coins/{id}/market_chart` | Fills the price chart for stocks with no onchain history (27 of 107 have no pool data) |
+| Stocks | onchain `tokens/{address}/trades` | The latest trades on each stock page |
+| Stocks, buying | onchain `tokens/{address}/info` | Safety score and its parts, top-10 holder share, and whether the issuer can still mint or freeze the token, shown before you buy |
 | Buying | the same price, liquidity and safety endpoints | The stock and the token paying for it are both checked, and a swap that falls more than 3% short of CoinGecko's price is refused |
 
 Every request is counted by endpoint and listed with live numbers on the public page `/coingecko` of the stocks service (https://ebun-stocks.onrender.com/coingecko). Responses are cached, and if CoinGecko fails the last good copy is served for stock data. Payment quotes always use a fresh price and never a stale one. If a value is missing the UI says "not available", never a guess. Pages and images carry the text "Data from CoinGecko".
