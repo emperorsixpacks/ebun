@@ -5,6 +5,7 @@ import { createAnalyst } from "./analyst.js";
 import { planNotifications } from "./notify.js";
 import { MAX_TRIES, PENDING_MINUTES, allowed, parsePayRequest, type Pending } from "./payme.js";
 import { groupMessageLink } from "./grouplink.js";
+import { esc, senderHtml } from "./sender.js";
 import { qrPng } from "./qr.js";
 import { loadSession, saveExchange, type Turn } from "./session.js";
 import { db } from "@ebun/api";
@@ -52,11 +53,12 @@ export function createBot(cfg: BotConfig) {
       "select telegram_id, username from users where telegram_id = any($1::bigint[]) or lower(username) = any($2::text[])", [ids, names],
     )).rows;
     const plan = planNotifications(named, rows.map((r) => ({ telegramId: Number(r.telegram_id), username: r.username })), ctx.from!.id);
-    const from = ctx.from!.username ? `@${ctx.from!.username}` : ctx.from!.first_name;
+    const fromHtml = senderHtml({ id: ctx.from!.id, name: [ctx.from!.first_name, ctx.from!.last_name].filter(Boolean).join(" "), username: ctx.from!.username });
     const done: string[] = [], manual = [...plan.manual];
     for (const r of plan.reach) {
       try {
-        await bot.api.sendMessage(r.telegramId, `${from} billed you ${r.amount.toLocaleString()} ${bill.currency}${bill.note ? ` for ${bill.note}` : ""}.\nPay with any Solana token, in one tap:`, {
+        await bot.api.sendMessage(r.telegramId, `${fromHtml} billed you ${r.amount.toLocaleString()} ${esc(bill.currency)}${bill.note ? ` for ${esc(bill.note)}` : ""}.\nTap their name to check it's really them.\nPay with any Solana token, in one tap:`, {
+          parse_mode: "HTML", link_preview_options: { is_disabled: true },
           // The DM is a private chat, so Pay can open the app straight away instead of sending them through /start.
           reply_markup: { inline_keyboard: [[cfg.webappUrl ? { text: "Pay", web_app: { url: `${cfg.webappUrl}/?bill=${bill.ref}` } } : { text: "Pay", url: link(ctx, bill.ref) }]] },
         });
@@ -241,9 +243,12 @@ export function createBot(cfg: BotConfig) {
     const chat = bill.chatId !== null && bill.chatId < 0 ? await ctx.api.getChat(bill.chatId).catch(() => undefined) : undefined;
     const group = chat && "title" in chat ? chat.title : undefined;
     const where = bill.chatId !== null && chat ? groupMessageLink(bill.chatId, bill.messageId, "username" in chat ? chat.username : undefined) : undefined;
-    const from = `From ${await nameOf(bill.creatorId)}${group ? ` in the group “${group}”` : ""}\n${where ? `See the bill in the group: ${where}\n` : ""}`;
+    const creator = (await db().query<{ first_name: string | null; username: string | null }>("select first_name, username from users where telegram_id = $1", [bill.creatorId])).rows[0];
+    const who = senderHtml({ id: bill.creatorId, name: creator?.first_name || (creator?.username ? `@${creator.username}` : "Someone"), username: creator?.username });
+    const from = `From ${who}${group ? ` in the group “${esc(group)}”` : ""}\n${where ? `See the bill in the group: ${esc(where)}\n` : ""}`;
     const mine = bill.mode === "custom" ? "" : `Your share: ${options[0]!.amount.toLocaleString()} ${bill.currency}\n`;
-    return ctx.reply(`${from}${mine}\n${card}`, {
+    return ctx.reply(`${from}${esc(mine)}\n${esc(card)}`, {
+      parse_mode: "HTML", link_preview_options: { is_disabled: true },
       reply_markup: new InlineKeyboard().webApp(slots.length > 1 ? "Pay my share" : "Pay", `${cfg.webappUrl}/?bill=${bill.ref}`),
     });
   });
