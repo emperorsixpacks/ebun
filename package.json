@@ -15,7 +15,7 @@
     "migrate": "npm run migrate -w api",
     "build": "npm run build -w stocks && npm run build -w api && npm run build -w bot && npm run build -w miniapp",
     "typecheck": "npm run build -w stocks && npm run build -w api && npm run typecheck -w bot && npm run typecheck -w miniapp && npm run typecheck -w stocks",
-    "test": "npm test -w api && npm test -w stocks && npm test -w bot",
+    "test": "npm test -w api && npm test -w stocks && npm test -w bot && npm test -w miniapp",
     "dev:stocks": "npm run dev -w stocks",
     "dev:video": "npm run studio -w video"
   }

@@ -1,6 +1,8 @@
 import { createAppKit } from "@reown/appkit/react";
 import { SolanaAdapter } from "@reown/appkit-adapter-solana/react";
 import { solana, type AppKitNetwork } from "@reown/appkit/networks";
+import { CoreHelperUtil } from "@reown/appkit-controllers";
+import { singleEncoded } from "./links";
 
 const projectId: string | undefined = import.meta.env.VITE_WC_PROJECT_ID;
 
@@ -53,6 +55,10 @@ const WALLETS = {
 export const SUPPORTED_WALLETS = ["Trust Wallet", "Backpack", "OKX", "Bitget", "Exodus", "Jupiter"];
 
 const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+
+// AppKit double-encodes the wallet link on Android inside Telegram, which some wallets reject. Hand them the normal one.
+const buildNativeLink = CoreHelperUtil.formatNativeUrl.bind(CoreHelperUtil);
+CoreHelperUtil.formatNativeUrl = (appUrl, wcUri, universalLink) => singleEncoded(buildNativeLink(appUrl, wcUri, universalLink));
 
 // Module level, once. Never call createAppKit inside a component.
 if (projectId) {
