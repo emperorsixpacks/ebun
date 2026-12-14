@@ -6,7 +6,9 @@ import { categoryStats, dailyCandles, findStock, listStocks, recentTrades, signa
  * It never acts: a proposal becomes a button the person taps. Buying is signed by them in the Mini App, so the agent can't spend anything.
  */
 
-export type Proposal = { kind: "watch" | "buy"; symbol: string; name: string };
+export type Proposal =
+  | { kind: "watch" | "buy" | "unwatch"; symbol: string; name: string }
+  | { kind: "setting"; setting: "alerts" | "recap"; value: "on" | "off" };
 export interface AnalystResult { text: string; proposals: Proposal[]; looked: string[] }
 
 const SYSTEM = `You are Ebun's market analyst for tokenized stocks on Solana. Your numbers come from CoinGecko, through your tools.
@@ -14,7 +16,7 @@ Rules:
 - Answer only from tool results. Call tools before you give any number. If a value is null, say "not available". Never invent or estimate a number, and never state a price target or predict where a price is going.
 - Describe what the data shows and the trade-offs: moves, who is buying or selling, liquidity, how concentrated the holders are, and what the issuer can do (create more tokens, freeze accounts). Say when liquidity is thin.
 - You may give a view ("worth a look", "I'd be careful") with the reasons from the data. You are not a financial adviser: say that in a few words when you recommend something.
-- To suggest the person follow a stock, call propose_watch. To suggest they look at buying, call propose_buy. These only show a button; the person decides. Never say you bought, sold, or watched anything.
+- To suggest the person follow a stock, call propose_watch; to stop following one, propose_unwatch; to turn price alerts or the weekly recap on or off, propose_setting. To suggest they look at buying, call propose_buy. These only show a button; the person decides. Nothing changes until the person taps. So after a proposal say "tap the button to confirm" and never say a setting was changed, or that you bought, sold, watched or removed anything.
 - If asked to predict a price or whether something will go up, say plainly that you can't predict it, then say what the data shows today.
 - Call liquidity "thin" only when the data says so (a thin-liquidity signal, or a pool under $250,000). A pool of a few million dollars is not thin.
 - Don't invent an "upside" or "downside" the data doesn't show. List the facts that matter, then the risks.
@@ -36,6 +38,10 @@ export const TOOLS: Groq.Chat.Completions.ChatCompletionTool[] = [
   fn("stock_detail", "Everything CoinGecko has on one stock: price and moves, volume, liquidity, market cap, buys and sells, holders, safety score, issuer controls, recent trades and signals.", { symbol: { type: "string", description: "Ticker or name, like nvdax or tesla" } }, ["symbol"]),
   fn("my_watchlist", "The stocks this person already watches, with their current numbers."),
   fn("propose_watch", "Suggest following a stock. Shows the person a Watch button; nothing happens until they tap it.", { symbol: { type: "string" } }, ["symbol"]),
+  fn("propose_unwatch", "Suggest no longer following a stock. Shows a button; nothing happens until the person taps it.", { symbol: { type: "string" } }, ["symbol"]),
+  fn("propose_setting", "Suggest turning price alerts or the weekly recap on or off. Shows a button; nothing happens until the person taps it.", {
+    setting: { type: "string", enum: ["alerts", "recap"] }, value: { type: "string", enum: ["on", "off"] },
+  }, ["setting", "value"]),
   fn("propose_buy", "Suggest looking at buying a stock. Shows a Buy button that opens the buy screen, where the person decides and signs. Nothing happens until then.", { symbol: { type: "string" } }, ["symbol"]),
 ];
 
@@ -107,12 +113,18 @@ export async function runTool(name: string, rawArgs: string, userId: number, dep
       const all = await deps.stocks();
       return { watching: syms.map((x) => { const s = all.find((y) => y.symbol.toLowerCase() === x); return s ? brief(s) : { symbol: x.toUpperCase(), note: "not available right now" }; }) };
     }
+    case "propose_setting": {
+      if (!(a.setting === "alerts" || a.setting === "recap") || !(a.value === "on" || a.value === "off")) return { error: "setting must be alerts or recap, value on or off." };
+      if (!proposals.some((p) => p.kind === "setting" && p.setting === a.setting)) proposals.push({ kind: "setting", setting: a.setting, value: a.value });
+      return { shown: `A button to turn ${a.setting} ${a.value} will be shown. The person decides.` };
+    }
     case "propose_watch":
+    case "propose_unwatch":
     case "propose_buy": {
       const s = await deps.find(String(a.symbol ?? ""));
       if (!s) return { error: "No tokenized stock matches that." };
-      const kind = name === "propose_buy" ? "buy" : "watch";
-      if (!proposals.some((p) => p.kind === kind && p.symbol === s.symbol.toLowerCase())) proposals.push({ kind, symbol: s.symbol.toLowerCase(), name: s.name });
+      const kind = name === "propose_buy" ? "buy" : name === "propose_unwatch" ? "unwatch" : "watch";
+      if (!proposals.some((p) => p.kind === kind && "symbol" in p && p.symbol === s.symbol.toLowerCase())) proposals.push({ kind, symbol: s.symbol.toLowerCase(), name: s.name });
       return { shown: `A ${kind} button for ${s.symbol.toUpperCase()} will be shown. The person decides.` };
     }
     default: return { error: `Unknown tool ${name}.` };

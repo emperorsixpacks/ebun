@@ -62,10 +62,13 @@ export function createBot(cfg: BotConfig) {
     const kb = new InlineKeyboard();
     for (const p of res.proposals.slice(0, 3)) {
       if (p.kind === "watch") kb.text(`Watch ${p.symbol.toUpperCase()}`, `aw:${p.symbol}`).row();
+      else if (p.kind === "unwatch") kb.text(`Stop watching ${p.symbol.toUpperCase()}`, `au:${p.symbol}`).row();
+      else if (p.kind === "setting") kb.text(`Turn ${p.setting === "alerts" ? "alerts" : "the weekly recap"} ${p.value}`, `as:${p.setting}:${p.value}`).row();
       else if (cfg.webappUrl && ctx.chat?.type === "private") kb.webApp(`Look at buying ${p.symbol.toUpperCase()}`, `${cfg.webappUrl}/?buy=${p.symbol}`).row();
     }
+    const confirm = kb.inline_keyboard.length ? "\n\nTap the button to confirm." : "";
     const foot = res.looked.length ? "\n\nBased on CoinGecko data. Not financial advice." : "";
-    return ctx.reply(res.text + foot, { reply_markup: kb.inline_keyboard.length ? kb : undefined });
+    return ctx.reply(res.text + confirm + foot, { reply_markup: kb.inline_keyboard.length ? kb : undefined });
   }
 
   bot.callbackQuery(/^aw:([a-z0-9]{1,20})$/, async (ctx) => {
@@ -73,6 +76,17 @@ export function createBot(cfg: BotConfig) {
     if (!s) return ctx.answerCallbackQuery({ text: "I can't find that stock any more." });
     await db().query("insert into watchlist (user_id, symbol) values ($1, $2) on conflict do nothing", [ctx.from.id, s.symbol.toLowerCase()]);
     return ctx.answerCallbackQuery({ text: `Watching ${s.symbol.toUpperCase()}. You'll get alerts when it moves.` });
+  });
+
+  bot.callbackQuery(/^au:([a-z0-9]{1,20})$/, async (ctx) => {
+    await db().query("delete from watchlist where user_id = $1 and symbol = $2", [ctx.from.id, ctx.match[1]]);
+    return ctx.answerCallbackQuery({ text: `Stopped watching ${ctx.match[1]!.toUpperCase()}.` });
+  });
+
+  bot.callbackQuery(/^as:(alerts|recap):(on|off)$/, async (ctx) => {
+    const [, setting, value] = ctx.match;
+    await db().query(`update users set ${setting === "alerts" ? "alerts_off" : "recap_off"} = $2 where telegram_id = $1`, [ctx.from.id, value === "off"]);
+    return ctx.answerCallbackQuery({ text: `${setting === "alerts" ? "Alerts" : "The weekly recap"} ${value === "off" ? "off" : "on"}.` });
   });
 
   bot.command("ask", async (ctx) => {
@@ -216,7 +230,7 @@ export function createBot(cfg: BotConfig) {
     return ctx.reply(`Done. Bills you create from now on pay out USDC to ${address.slice(0, 4)}…${address.slice(-4)}.\nPayments go straight to that wallet and can't be reversed, so check it's one you control. Bills you already made keep their old wallet.`);
   });
 
-  bot.command("help", (ctx) => ctx.reply("Ask me about stocks any time: “what's moving today?” or /ask is NVDAX worth a look.\nSet where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet.\nOrganising for someone else? Add “to <wallet address>” and the money goes straight there instead of to you.\n\nTokenized stocks: /stocks for the most traded, /stock nvda for one, /buy nvda to buy it with any token in your wallet, /watch nvda to track it (you'll get a message when it makes a big move; /alerts off to stop), /watchlist, /share to send a card to anyone (or type @with_ebun_bot tsla in any chat), and /recap for the week (it also arrives every Monday on its own; /recap off to stop)."));
+  bot.command("help", (ctx) => ctx.reply("Just talk to me, no commands needed: “what's moving today?”, “watch NVDAX”, “stop my alerts”, “bill 15k NGN for lunch”.\nSet where you get paid with /wallet <address> (in a private chat). Then talk to me: “bill 15k NGN for lunch”.\nSplit it: “60k NGN dinner split 4 ways”, “dinner 60k: Ada 25k, Tunde 35k”, “60k dinner, whoever's in”, or tag people: “/bill 60k NGN dinner @ada @tunde” (people tap Join, then you lock it). Add “I'm in too” to cover your own share. Tag people to charge only them: “/bill 60k NGN dinner @ada @tunde”. Nobody else can pay it, and nobody is charged until they approve in their own wallet.\nOrganising for someone else? Add “to <wallet address>” and the money goes straight there instead of to you.\n\nTokenized stocks: /stocks for the most traded, /stock nvda for one, /buy nvda to buy it with any token in your wallet, /watch nvda to track it (you'll get a message when it makes a big move; /alerts off to stop), /watchlist, /share to send a card to anyone (or type @with_ebun_bot tsla in any chat), and /recap for the week (it also arrives every Monday on its own; /recap off to stop)."));
 
   bot.on("message:text", async (ctx) => {
     // In a group only react when someone mentions the bot; in private, every message is a request.

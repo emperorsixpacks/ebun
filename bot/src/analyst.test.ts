@@ -35,7 +35,7 @@ test("a proposal is only a button: it is recorded once and nothing is executed",
   await runTool("propose_buy", JSON.stringify({ symbol: "SPYX" }), 1, deps(), p);
   await runTool("propose_buy", JSON.stringify({ symbol: "spyx" }), 1, deps(), p);
   await runTool("propose_watch", JSON.stringify({ symbol: "nvdax" }), 1, deps(), p);
-  assert.deepEqual(p.map((x) => `${x.kind}:${x.symbol}`), ["buy:spyx", "watch:nvdax"]);
+  assert.deepEqual(p.map((x) => `${x.kind}:${"symbol" in x ? x.symbol : x.setting}`), ["buy:spyx", "watch:nvdax"]);
   assert.match(JSON.stringify(await runTool("propose_buy", JSON.stringify({ symbol: "ghost" }), 1, deps(), p)), /No tokenized stock/);
 });
 
@@ -57,7 +57,7 @@ test("the loop feeds tool results back to the model and stops at its answer", as
   assert.equal(res.text, "SPYX traded the most today.");
   assert.deepEqual(seen, ["user", "tool", "tool"], "each tool result went back to the model");
   assert.deepEqual(res.looked, ["list_stocks", "propose_watch"]);
-  assert.deepEqual(res.proposals.map((x) => x.symbol), ["spyx"]);
+  assert.deepEqual(res.proposals.map((x) => ("symbol" in x ? x.symbol : x.setting)), ["spyx"]);
 });
 
 test("a tool failure is reported to the model instead of crashing, and a runaway loop is stopped", async () => {
@@ -75,4 +75,13 @@ test("a tool failure is reported to the model instead of crashing, and a runaway
 
 test("markdown the model adds is removed before the text reaches Telegram", () => {
   assert.equal(plain("**TSLAX** is up.\n* one\n## Risks\nuse `x`"), "TSLAX is up.\n- one\nRisks\nuse x");
+});
+
+test("settings and unwatch are proposals too, with their values checked", async () => {
+  const p: Proposal[] = [];
+  await runTool("propose_setting", JSON.stringify({ setting: "alerts", value: "off" }), 1, deps(), p);
+  await runTool("propose_unwatch", JSON.stringify({ symbol: "nvdax" }), 1, deps(), p);
+  assert.deepEqual(p.map((x) => x.kind), ["setting", "unwatch"]);
+  assert.match(JSON.stringify(await runTool("propose_setting", JSON.stringify({ setting: "wallet", value: "off" }), 1, deps(), p)), /must be alerts or recap/);
+  assert.equal(p.length, 2, "a bad setting adds nothing");
 });
