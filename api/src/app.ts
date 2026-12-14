@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import { claimable, getBill, getMembers, getSlots, nameOf, shortAddress, upsertUser, usernameOf } from "./bills.js";
+import { coingeckoUsage } from "@ebun/stocks";
 import { AuthError, verifyInitData } from "./auth/telegram.js";
 import { HttpError } from "./errors.js";
 import { issueQuote } from "./quotes.js";
@@ -28,6 +29,8 @@ export function createApp(cfg: AppConfig) {
   app.use("*", cors({ origin: cfg.webappOrigin ?? "*", allowHeaders: ["authorization", "content-type"] }));
 
   app.get("/health", (c) => c.json({ ok: true }));
+  /** How many CoinGecko requests this server has made, by endpoint. Shown on the public "How we use CoinGecko" page. */
+  app.get("/usage", (c) => c.json(coingeckoUsage()));
 
   /** Every protected call must carry Telegram's signed initData (`Authorization: tma <initData>`). It is verified on each request; nothing is stored. */
   const requireAuth = createMiddleware<Env>(async (c, next) => {

@@ -1,4 +1,5 @@
 import Coingecko from "@coingecko/coingecko-typescript";
+import { trackedFetch } from "@ebun/stocks";
 import { env } from "./env.js";
 import { HttpError } from "./errors.js";
 import type { Safety } from "./risk.js";
@@ -7,12 +8,29 @@ let client: Coingecko | undefined;
 function sdk(): Coingecko {
   if (client) return client;
   const e = env();
-  const common = { timeout: 10_000, maxRetries: 2 };
+  const common = { timeout: 10_000, maxRetries: 2, fetch: trackedFetch };
   return (client = new Coingecko(
     e.COINGECKO_PLAN === "pro"
       ? { ...common, proAPIKey: e.COINGECKO_API_KEY, environment: "pro" }
       : { ...common, demoAPIKey: e.COINGECKO_API_KEY, environment: "demo" },
   ));
+}
+
+const recent = new Map<string, { at: number; value: unknown }>();
+const running = new Map<string, Promise<unknown>>();
+
+/**
+ * Share a CoinGecko answer for a few seconds, and share one request between callers who ask at the same moment.
+ * Unlike a long-lived cache it never serves an old answer when CoinGecko fails: a stale price must not end up in a quote.
+ */
+export function brief<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const hit = recent.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.value as T);
+  const inflight = running.get(key);
+  if (inflight) return inflight as Promise<T>;
+  const p = load().then((value) => { recent.set(key, { at: Date.now(), value }); return value; }).finally(() => running.delete(key));
+  running.set(key, p);
+  return p;
 }
 
 const unavailable = (e: unknown) => {
@@ -41,7 +59,9 @@ export async function usdPerFiat(currency: string): Promise<number> {
 export interface TokenInfo { priceUsd: number; reserveUsd: number }
 
 /** USD price and pooled liquidity for Solana tokens, from CoinGecko's onchain data. Unknown tokens are omitted. This endpoint needs an API key (a free Demo key works). */
-export async function tokenInfo(mints: string[]): Promise<Record<string, TokenInfo>> {
+export const tokenInfo = (mints: string[]): Promise<Record<string, TokenInfo>> => brief(`info:${[...mints].sort().join(",")}`, 5_000, () => loadTokenInfo(mints));
+
+async function loadTokenInfo(mints: string[]): Promise<Record<string, TokenInfo>> {
   if (!env().COINGECKO_API_KEY) throw new HttpError(502, "Token prices aren't configured on the server (COINGECKO_API_KEY).");
   try {
     const { data } = await sdk().onchain.simple.networks.tokenPrice.getAddresses(mints.join(","), { network: "solana", include_total_reserve_in_usd: true });
@@ -59,7 +79,9 @@ export async function tokenInfo(mints: string[]): Promise<Record<string, TokenIn
 export interface TokenData extends TokenInfo { symbol: string; name: string; decimals: number; logo?: string }
 
 /** Name, symbol, decimals, logo, price and liquidity for many tokens at once. Unpriced tokens are omitted. */
-export async function tokensData(mints: string[]): Promise<Record<string, TokenData>> {
+export const tokensData = (mints: string[]): Promise<Record<string, TokenData>> => brief(`data:${[...mints].sort().join(",")}`, 15_000, () => loadTokensData(mints));
+
+async function loadTokensData(mints: string[]): Promise<Record<string, TokenData>> {
   if (!env().COINGECKO_API_KEY) throw new HttpError(502, "Token prices aren't configured on the server (COINGECKO_API_KEY).");
   const out: Record<string, TokenData> = {};
   try {
