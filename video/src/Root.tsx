@@ -1,6 +1,7 @@
 import React from "react";
 import { Composition } from "remotion";
 import { Week } from "./Week";
+import { GROUPS_FPS, GROUPS_H, GROUPS_W, Groups, groupsFrames } from "./Groups";
 import { UPDATE_FPS, UPDATE_H, UPDATE_W, Update, updateFrames } from "./Update";
 import { FPS, HEIGHT, WIDTH, framesOf, type WeekProps } from "./types";
 
@@ -12,6 +13,7 @@ const sample: WeekProps = {
 
 export const Root: React.FC = () => (
   <>
+  <Composition id="Groups" component={Groups} width={GROUPS_W} height={GROUPS_H} fps={GROUPS_FPS} durationInFrames={groupsFrames()} />
   <Composition id="Update" component={Update} width={UPDATE_W} height={UPDATE_H} fps={UPDATE_FPS} durationInFrames={updateFrames()} />
   <Composition
     id="Week" component={Week} width={WIDTH} height={HEIGHT} fps={FPS}
