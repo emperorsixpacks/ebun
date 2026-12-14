@@ -62,7 +62,7 @@ export function createBot(cfg: BotConfig) {
     const done: string[] = [], manual = [...plan.manual];
     for (const r of plan.reach) {
       try {
-        await bot.api.sendMessage(r.telegramId, `${fromHtml} billed you ${r.amount.toLocaleString()} ${esc(bill.currency)}${bill.note ? ` for ${esc(bill.note)}` : ""}${group ? ` in the group “${esc(group.title)}”` : ""}.${group?.link ? `\nSee the bill in the group: ${esc(group.link)}` : ""}\nTap their name to check it's really them.\nPay with any Solana token, in one tap:`, {
+        await bot.api.sendMessage(r.telegramId, `${fromHtml} billed you ${r.amount.toLocaleString()} ${esc(bill.currency)}${bill.note ? ` for ${esc(bill.note)}` : ""}${group ? ` in the group “${esc(group.title)}”` : ""}.${group ? (group.link ? `\nSee the bill in the group: ${esc(group.link)}` : "\nOpen that group in Telegram to see the bill there.") : ""}\nTap their name to check it's really them.\nPay with any Solana token, in one tap:`, {
           parse_mode: "HTML", link_preview_options: { is_disabled: true },
           // The DM is a private chat, so Pay can open the app straight away instead of sending them through /start.
           reply_markup: { inline_keyboard: [[cfg.webappUrl ? { text: "Pay", web_app: { url: `${cfg.webappUrl}/?bill=${bill.ref}` } } : { text: "Pay", url: link(ctx, bill.ref) }]] },
@@ -267,7 +267,7 @@ export function createBot(cfg: BotConfig) {
     const where = bill.chatId !== null && chat ? groupMessageLink(bill.chatId, bill.messageId, "username" in chat ? chat.username : undefined) : undefined;
     const creator = (await db().query<{ first_name: string | null; username: string | null }>("select first_name, username from users where telegram_id = $1", [bill.creatorId])).rows[0];
     const who = senderHtml({ id: bill.creatorId, name: creator?.first_name || (creator?.username ? `@${creator.username}` : "Someone"), username: creator?.username });
-    const from = `From ${who}${group ? ` in the group “${esc(group)}”` : ""}\n${where ? `See the bill in the group: ${esc(where)}\n` : ""}`;
+    const from = `From ${who}${group ? ` in the group “${esc(group)}”` : ""}\n${where ? `See the bill in the group: ${esc(where)}\n` : group ? "Open that group in Telegram to see the bill there.\n" : ""}`;
     const mine = bill.mode === "custom" ? "" : `Your share: ${options[0]!.amount.toLocaleString()} ${bill.currency}\n`;
     return ctx.reply(`${from}${esc(mine)}\n${esc(card)}`, {
       parse_mode: "HTML", link_preview_options: { is_disabled: true },
