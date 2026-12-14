@@ -28,3 +28,9 @@ test("when CoinGecko fails, an old price is never served in its place", async ()
   fail = false;
   assert.equal(await brief("k3", 10, load), 100, "and the failure isn't remembered either");
 });
+
+test("a dollar bill needs no exchange rate and no CoinGecko request", async () => {
+  const { usdPerFiat } = await import("./coingecko.js");
+  assert.equal(await usdPerFiat("USD"), 1);
+  assert.equal(await usdPerFiat("usd"), 1);
+});

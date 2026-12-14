@@ -50,6 +50,8 @@ async function rates() {
 
 /** USD per 1 unit of a fiat currency. /exchange_rates quotes everything per 1 BTC, so USD/fiat = usd_rate / fiat_rate. */
 export async function usdPerFiat(currency: string): Promise<number> {
+  // A dollar bill needs no conversion. (What a USDC is worth in dollars is still read from CoinGecko when the quote is priced.)
+  if (currency.toUpperCase() === "USD") return 1;
   const r = await rates();
   const fiat = r[currency.toLowerCase()]?.value, usd = r.usd?.value;
   if (!fiat || !usd) throw new HttpError(502, `No exchange rate for ${currency} right now.`);

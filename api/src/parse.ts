@@ -13,7 +13,8 @@ const WORDS: [RegExp, (m: RegExpMatchArray) => Partial<InlineBill>][] = [
  * Returns null for an empty query and { error } while it can't be a bill yet.
  */
 export function parseInlineBill(query: string): InlineBill | { error: string } | null {
-  const q = query.trim();
+  // "$50 lunch" means 50 USD.
+  const q = query.trim().replace(/^\$\s*(\d[\d,]*(?:\.\d+)?[kKmM]?)\s*/, "$1 USD ");
   if (!q) return null;
   const m = q.match(/^(\d[\d,]*(?:\.\d+)?)([kKmM])?\s*([A-Za-z]{3})\b\s*(.*)$/s);
   if (!m) return { error: "Start with an amount and currency, e.g. 15000 NGN lunch" };

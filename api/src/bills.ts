@@ -3,7 +3,7 @@ import { PublicKey } from "@solana/web3.js";
 import { db } from "./db.js";
 import { HttpError } from "./errors.js";
 
-export const CURRENCIES = ["NGN", "EUR", "GBP", "CAD", "AUD", "MYR", "PHP"] as const;
+export const CURRENCIES = ["NGN", "EUR", "GBP", "CAD", "AUD", "MYR", "PHP", "USD"] as const;
 export type Currency = (typeof CURRENCIES)[number];
 
 export type BillMode = "equal" | "custom" | "join";

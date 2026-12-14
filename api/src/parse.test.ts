@@ -39,3 +39,9 @@ test("\"to <wallet>\" sends the money to that wallet and is taken out of the not
   assert.deepEqual(parseInlineBill(`60000 NGN dinner split 4 to ${w}`), { amount: 60000, currency: "NGN", note: "dinner", shares: 4, payTo: w });
   assert.equal((parseInlineBill("60000 NGN going to the cinema") as { payTo?: string }).payTo, undefined, "ordinary words are not a wallet");
 });
+
+test("a $ amount, or USD, is a dollar bill", () => {
+  assert.deepEqual(parseInlineBill("$50 logo design"), { amount: 50, currency: "USD", note: "logo design" });
+  assert.deepEqual(parseInlineBill("25 USD lunch"), { amount: 25, currency: "USD", note: "lunch" });
+  assert.deepEqual(parseInlineBill("$1.5k retainer"), { amount: 1500, currency: "USD", note: "retainer" });
+});
