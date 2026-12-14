@@ -8,6 +8,7 @@ import { HttpError } from "./errors.js";
 import { issueQuote } from "./quotes.js";
 import { confirmQuote, submitQuote } from "./payments.js";
 import { listPayableTokens } from "./tokens.js";
+import { acknowledgeBuyNotice, buyTokens, confirmBuy, issueBuyQuote, stockBuyInfo, submitBuy } from "./buy.js";
 
 export interface AppConfig {
   botToken: string;
@@ -83,6 +84,32 @@ export function createApp(cfg: AppConfig) {
   });
 
   app.post("/quotes/:id/confirm", requireAuth, async (c) => c.json(await confirmQuote({ quoteId: c.req.param("id"), userId: c.get("userId") })));
+
+  // Buying a tokenized stock with any token. Same rules as paying a bill: the Mini App is never trusted.
+  app.post("/buy/ack", requireAuth, async (c) => { await acknowledgeBuyNotice(c.get("userId")); return c.json({ ok: true }); });
+
+  app.get("/buy/:symbol", requireAuth, async (c) => c.json(await stockBuyInfo(c.req.param("symbol"), c.get("userId"))));
+
+  app.get("/buy/:symbol/tokens", requireAuth, async (c) => {
+    const wallet = z.string().min(32).max(44).safeParse(c.req.query("wallet"));
+    const usd = z.coerce.number().positive().safeParse(c.req.query("usd"));
+    if (!wallet.success || !usd.success) return c.json({ error: "wallet and usd required" }, 400);
+    return c.json({ tokens: await buyTokens({ symbol: c.req.param("symbol"), wallet: wallet.data, usd: usd.data }) });
+  });
+
+  app.post("/buy/:symbol/quote", requireAuth, async (c) => {
+    const body = z.object({ wallet: z.string().min(32).max(44), inputMint: z.string().min(32).max(44), usd: z.number().positive() }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "wallet, inputMint and usd required" }, 400);
+    return c.json(await issueBuyQuote({ userId: c.get("userId"), symbol: c.req.param("symbol"), wallet: body.data.wallet, inputMint: body.data.inputMint, usd: body.data.usd }));
+  });
+
+  app.post("/buy/orders/:id/submit", requireAuth, async (c) => {
+    const body = z.object({ signedTransaction: z.string().min(100).max(4000) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "signedTransaction required" }, 400);
+    return c.json(await submitBuy({ orderId: c.req.param("id"), userId: c.get("userId"), signedTransaction: body.data.signedTransaction }));
+  });
+
+  app.post("/buy/orders/:id/confirm", requireAuth, async (c) => c.json(await confirmBuy({ orderId: c.req.param("id"), userId: c.get("userId") })));
 
   app.onError((e, c) => {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);

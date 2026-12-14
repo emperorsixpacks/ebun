@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initialInAmount, merchantUsdcDelta, nextInAmount, usdcRequired, withinTolerance } from "./pricing.js";
+import { initialInAmount, merchantUsdcDelta, nextInAmount, usdcRequired, withinTolerance, shortfall } from "./pricing.js";
 
 test("usdcRequired rounds up to the micro-USDC", () => {
   // 15,000 NGN at 0.00065 USD each, USDC = $1 -> 9.75 USDC
@@ -40,4 +40,25 @@ test("merchantUsdcDelta counts only the merchant's USDC", () => {
   // account created in this very tx: no pre entry
   assert.equal(merchantUsdcDelta({ postTokenBalances: [{ mint: U, owner: M, uiTokenAmount: { amount: "9" } }] }, M, U), 9n);
   assert.equal(merchantUsdcDelta(null, M, U), 0n);
+});
+
+test("shortfall: how much less than CoinGecko's price a swap gives", () => {
+  // $100 spent, 0.4 tokens (6dp) out at $250 each is $100 of stock: no shortfall.
+  assert.equal(shortfall(100, 400_000, 6, 250), 0);
+  // The same $100 gets 0.388 tokens: 3% short.
+  assert.ok(Math.abs(shortfall(100, 388_000, 6, 250) - 0.03) < 1e-9);
+  // Getting more than the market price is a negative shortfall, never a refusal.
+  assert.ok(shortfall(100, 410_000, 6, 250) < 0);
+  assert.throws(() => shortfall(100, 1, 6, 0), /Prices are unavailable/);
+  assert.throws(() => shortfall(0, 1, 6, 1), /Prices are unavailable/);
+});
+
+test("the balance-delta check works for any token, so it can confirm a stock purchase", () => {
+  const stock = "StockMint11111111111111111111111111111111111";
+  const meta = {
+    preTokenBalances: [{ mint: stock, owner: "buyer", uiTokenAmount: { amount: "1000" } }],
+    postTokenBalances: [{ mint: stock, owner: "buyer", uiTokenAmount: { amount: "401000" } }, { mint: stock, owner: "someone-else", uiTokenAmount: { amount: "9" } }],
+  };
+  assert.equal(merchantUsdcDelta(meta, "buyer", stock), 400_000n);
+  assert.equal(merchantUsdcDelta(meta, "buyer", "OtherMint"), 0n);
 });

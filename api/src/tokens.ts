@@ -44,12 +44,21 @@ async function holdings(owner: PublicKey): Promise<Map<string, bigint>> {
 
 /** The wallet's tokens that could pay this bill, cheapest first, with risky or unusable ones blocked and explained. */
 export async function listPayableTokens(a: { billRef: string; wallet: string; payerId: number; slotId?: number }): Promise<PayableToken[]> {
+  const { bill, slot } = await pickSlot(a.billRef, a.payerId, a.slotId);
+  const fx = await usdPerFiat(bill.currency);
+  return rankTokens({ wallet: a.wallet, requiredUsd: slot.amount * fx, headroom: 1.02, marginBps: env().SLIPPAGE_BPS + 50 });
+}
+
+/**
+ * What a wallet can spend on something worth `requiredUsd`: every held token CoinGecko can price, checked for liquidity and safety,
+ * with the best (lowest price impact) first and the unusable ones last, each with a reason.
+ * `headroom` is how much more than the amount the wallet must hold; `marginBps` pads the suggested amount for slippage.
+ */
+export async function rankTokens(a: { wallet: string; requiredUsd: number; headroom: number; marginBps: number; exclude?: { mint: string; reason: string } }): Promise<PayableToken[]> {
   const e = env();
   const owner = parsePublicKey(a.wallet, "wallet");
-  const { bill, slot } = await pickSlot(a.billRef, a.payerId, a.slotId);
-
-  const [fx, held] = await Promise.all([usdPerFiat(bill.currency), holdings(owner)]);
-  const requiredUsd = slot.amount * fx;
+  const requiredUsd = a.requiredUsd;
+  const held = await holdings(owner);
   const mints = [...new Set([e.USDC_MINT, ...held.keys()])].slice(0, 60);
   const data = await tokensData(mints);
   const usdcUsd = data[e.USDC_MINT]?.priceUsd;
@@ -61,11 +70,13 @@ export async function listPayableTokens(a: { billRef: string; wallet: string; pa
     if (!d) continue; // unpriced tokens (spam, dust) are simply not offered
     const valueUsd = (Number(raw) / 10 ** d.decimals) * d.priceUsd;
     const row: PayableToken = { mint, symbol: d.symbol, name: d.name, logo: d.logo, decimals: d.decimals, balance: raw.toString(), valueUsd };
-    const needUsd = requiredUsd * 1.02;
-    if (valueUsd < needUsd) {
-      row.blockedReason = `You hold about $${valueUsd.toFixed(2)} of it; this bill needs about $${needUsd.toFixed(2)}.`;
+    const needUsd = requiredUsd * a.headroom;
+    if (a.exclude && mint === a.exclude.mint) {
+      row.blockedReason = a.exclude.reason;
+    } else if (valueUsd < needUsd) {
+      row.blockedReason = `You hold about $${valueUsd.toFixed(2)} of it; you need about $${needUsd.toFixed(2)}.`;
     } else {
-      row.payAmount = initialInAmount(BigInt(Math.ceil((requiredUsd / usdcUsd) * 1e6)), d.priceUsd, usdcUsd, d.decimals, e.SLIPPAGE_BPS + 50).toString();
+      row.payAmount = initialInAmount(BigInt(Math.ceil((requiredUsd / usdcUsd) * 1e6)), d.priceUsd, usdcUsd, d.decimals, a.marginBps).toString();
       row.estImpactPct = mint === e.USDC_MINT ? 0 : estimatedImpact(requiredUsd, d.reserveUsd) * 100;
     }
     rows.push(row);

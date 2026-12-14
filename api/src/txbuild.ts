@@ -1,7 +1,7 @@
 import {
   AddressLookupTableAccount, ComputeBudgetProgram, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction,
 } from "@solana/web3.js";
-import { createAssociatedTokenAccountIdempotentInstruction } from "@solana/spl-token";
+import { createAssociatedTokenAccountIdempotentInstruction, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import type { JupBuild, JupInstruction } from "./jupiter.js";
 
 export const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
@@ -19,6 +19,10 @@ export const memoIx = (quoteId: string) => new TransactionInstruction({ programI
 /** Idempotent: creates the merchant's USDC account if missing (the payer funds the rent), otherwise does nothing. */
 export const ensureMerchantAta = (payer: PublicKey, ata: PublicKey, merchant: PublicKey, usdc: PublicKey) =>
   createAssociatedTokenAccountIdempotentInstruction(payer, ata, merchant, usdc);
+
+/** Same, for any mint and token program (tokenized stocks are Token-2022 mints): creates `owner`'s account for `mint` if it is missing. */
+export const ensureTokenAccount = (payer: PublicKey, ata: PublicKey, owner: PublicKey, mint: PublicKey, programId: PublicKey = TOKEN_PROGRAM_ID) =>
+  createAssociatedTokenAccountIdempotentInstruction(payer, ata, owner, mint, programId);
 
 /** Jupiter's documented order, with our account creation before the swap and our memo after it. */
 export function swapInstructions(b: JupBuild, createAta: TransactionInstruction, memo: TransactionInstruction): TransactionInstruction[] {

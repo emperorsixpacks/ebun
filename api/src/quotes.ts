@@ -28,7 +28,7 @@ export interface Quote {
 }
 
 /** Run the transaction through the RPC to size the compute budget, and refuse quotes that would fail on-chain. */
-async function sizeComputeBudget(payer: PublicKey, blockhash: string, instructions: TransactionInstruction[], tables: ReturnType<typeof lookupTables> = []) {
+export async function sizeComputeBudget(payer: PublicKey, blockhash: string, instructions: TransactionInstruction[], tables: ReturnType<typeof lookupTables> = []) {
   const probe = assemble({ payer, blockhash, cuLimit: 1_400_000, instructions, tables });
   const sim = await connection().simulateTransaction(probe, { sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" });
   if (sim.value.err) {

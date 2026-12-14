@@ -38,3 +38,13 @@ export function merchantUsdcDelta(
     (list ?? []).filter((b) => b.owner === merchant && b.mint === usdcMint).reduce((a, b) => a + BigInt(b.uiTokenAmount.amount), 0n);
   return sum(meta?.postTokenBalances) - sum(meta?.preTokenBalances);
 }
+
+/**
+ * How far a swap's quoted output is from what CoinGecko's price says it should be, as a fraction of the amount spent.
+ * 0.01 means the buyer gets 1% less than CoinGecko's price implies; negative means they get more.
+ * This catches a route that is quietly worse than the market, which the price-impact figure alone can miss.
+ */
+export function shortfall(spentUsd: number, outUnits: number, outDecimals: number, outPriceUsd: number): number {
+  if (!(spentUsd > 0 && outPriceUsd > 0)) throw new HttpError(502, "Prices are unavailable right now. Try again shortly.");
+  return 1 - ((outUnits / 10 ** outDecimals) * outPriceUsd) / spentUsd;
+}
