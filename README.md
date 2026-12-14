@@ -34,6 +34,13 @@ Built from **Dec 1** for the CoinGecko Long Tail hackathon.
 - Every share can be paid once. Payment is confirmed by the recipient's USDC balance change, not by the app's word.
 - Every Mini App request is authenticated with Telegram's signed `initData`. There are no sessions.
 
+### Getting paid by anyone
+
+- **Pay-me code.** `/qr` gives you a QR code (and link) that anyone can scan. They say how much and in which currency, pick any Solana token, and the USDC lands in your payout wallet. You are told when it arrives. Made for a freelancer or a shop counter. One person can make at most five requests an hour from a code.
+- **A different wallet.** Say "bill 15k NGN for lunch, pay it to 9Wz…" and that bill pays out to that address instead of your own. The person paying sees where the money is going.
+- **Named people.** In a private chat, tag someone ("bill @tunde 2000 NGN lunch") and the bot messages them the pay link, if they have started the bot. If not, it tells you so you can send the link.
+- **A QR for any bill.** Open bill cards have a QR code button, to show someone in person.
+
 ## How the CoinGecko API is used
 CoinGecko data is what makes pay-with-any-token possible, and it is shown (with attribution) in the app and bot.
 
