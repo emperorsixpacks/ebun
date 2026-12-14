@@ -20,3 +20,10 @@ test("different amounts per tagged person are left alone, and so is a plain tota
   assert.deepEqual(settleArgs({ allocations: two }, { targets: [{}, {}], selfTagged: false }).allocations, two);
   assert.equal(settleArgs({ amount: 6000 }, { targets: [{}, {}], selfTagged: false }).amount, 6000);
 });
+
+import { mentionsMe } from "./agent.js";
+
+test("'and me' and friends count the sender in; unrelated words do not", () => {
+  for (const t of ["/bill @a and @b 200ngn and me for coke", "split it, me too", "dinner with me", "including me", "I'm in"]) assert.equal(mentionsMe(t), true, t);
+  for (const t of ["bill @a 200ngn", "send it to someone", "name is Jimmy"]) assert.equal(mentionsMe(t), false, t);
+});
