@@ -29,7 +29,9 @@ export function createBot(cfg: BotConfig) {
   async function postBill(ctx: Context, bill: Bill) {
     const slots = await getSlots(bill.ref);
     const card = billCard(bill, slots, await getMembers(bill.ref));
-    const sent = await ctx.reply(inGroup(ctx) ? card : `${card}\n\nShare this link, or forward this message:\n${link(ctx, bill.ref)}`, {
+    // A bill made out to named people is delivered to them directly, and only they can pay it. The link is shown only if someone could not be reached (see messagePeople); the QR button stays for the rest.
+    const shareLine = inGroup(ctx) || reserved(slots) ? "" : `\n\nShare this link, or forward this message:\n${link(ctx, bill.ref)}`;
+    const sent = await ctx.reply(`${card}${shareLine}`, {
       reply_markup: { inline_keyboard: cardKeyboard(bill, ctx.me.username!, slots, cfg.webappUrl) },
     });
     await setBillMessage(bill.ref, sent.chat.id, sent.message_id);
