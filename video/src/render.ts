@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { ensureBrowser, renderMedia, selectComposition } from "@remotion/renderer";
 import { weekScript, type WeekFacts } from "@ebun/stocks";
+import { ensureBeat } from "./beat.js";
 import { speak } from "./tts.js";
 import type { SceneSpec, WeekProps } from "./types.js";
 
@@ -41,8 +42,10 @@ export async function renderWeek(facts: WeekFacts, outFile: string, workDir: str
       // With a voice the scene lasts as long as the speech, plus a breath. Without one, long enough to read the caption.
       scenes.push({ ...sc, seconds: v ? v.seconds + 0.7 : Math.max(3.5, sc.text.length / 13), audio: v ? `${base}/${basename(v.file)}` : undefined });
     }
+    const beat = process.env.VIDEO_BEAT !== "0";
+    if (beat) ensureBeat(resolve(here, "../public/beat.wav"));
     const serveUrl = await bundleOnce();
-    const inputProps: WeekProps = { facts, scenes };
+    const inputProps: WeekProps = { facts, scenes, beat };
     const executable = process.env.CHROME_PATH || undefined;
     if (!executable) await ensureBrowser();
     const composition = await selectComposition({ serveUrl, id: "Week", inputProps, browserExecutable: executable });

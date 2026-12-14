@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { AbsoluteFill, Audio, Sequence, continueRender, delayRender, interpolate, staticFile, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Audio, Sequence, continueRender, delayRender, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { Busiest, Holders, Intro, Mover, Outro, Roundup } from "./scenes";
 import { C, FONT } from "./theme";
 import { FPS, type WeekProps } from "./types";
+
+/** The beat is exactly 10 seconds long. */
+const BEAT_FRAMES = 10 * FPS;
 
 /** The fonts ship with the project, because a server has none installed. */
 function useFonts() {
@@ -25,11 +28,20 @@ const Caption: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-export const Week: React.FC<WeekProps> = ({ facts, scenes }) => {
+export const Week: React.FC<WeekProps> = ({ facts, scenes, beat }) => {
   useFonts();
+  const { durationInFrames } = useVideoConfig();
+  // Quiet by default, quieter still under a voice, with a fade in and a longer fade out.
+  const level = scenes.some((s) => s.audio) ? 0.15 : 0.55;
   let from = 0;
   return (
     <AbsoluteFill style={{ background: C.bg, fontFamily: FONT }}>
+      {beat ? Array.from({ length: Math.ceil(durationInFrames / BEAT_FRAMES) }, (_, k) => (
+        // One piece per repeat, each told where it sits in the whole video, so the fades happen once, at the start and the end.
+        <Sequence key={`beat${k}`} from={k * BEAT_FRAMES} durationInFrames={Math.min(BEAT_FRAMES, durationInFrames - k * BEAT_FRAMES)}>
+          <Audio src={staticFile("beat.wav")} volume={(f) => level * interpolate(f + k * BEAT_FRAMES, [0, 20, durationInFrames - 45, durationInFrames], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })} />
+        </Sequence>
+      )) : null}
       <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 14, background: C.gold }} />
       <div style={{ position: "absolute", top: 54, left: 48, color: C.soft, fontSize: 28, fontWeight: 700, letterSpacing: 2 }}>EBUN STOCKS</div>
       {scenes.map((sc, i) => {

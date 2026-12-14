@@ -4,3 +4,4 @@ dist
 video/.work
 video/*.mp4
 video/out
+video/public/beat.wav
