@@ -40,7 +40,7 @@ export const coingeckoUsage = (): Usage => {
 
 /** What each CoinGecko endpoint is used for. The usage page joins this with the live counts. */
 export const ENDPOINT_PURPOSE: { match: string; product: "Ebun Pay" | "Ebun Stocks"; purpose: string; exact?: boolean }[] = [
-  { match: "/exchange_rates", product: "Ebun Pay", purpose: "Turns a bill in NGN, EUR, GBP, CAD, AUD, MYR or PHP into dollars." },
+  { match: "/exchange_rates", product: "Ebun Pay", purpose: "Turns a bill in NGN, EUR, GBP, CAD, AUD, MYR or PHP into dollars (a USD bill needs no conversion)." },
   { match: "/onchain/simple/networks/solana/token_price", product: "Ebun Pay", purpose: "USD price and pool liquidity of the token someone pays with, and of USDC, for the quote." },
   { match: "/onchain/networks/solana/tokens/multi", product: "Ebun Pay", purpose: "Names, logos, decimals, prices and liquidity for everything a wallet holds, to rank what can pay. For every tokenized stock it also returns the main pool: price change, buys and sells, and market cap." },
   { match: "/onchain/networks/solana/tokens/:address/info", product: "Ebun Pay", purpose: "CoinGecko's safety score and honeypot flag, used to block risky tokens, with the reason shown. For stocks also the score's parts, holder spread and whether the issuer can mint or freeze." },

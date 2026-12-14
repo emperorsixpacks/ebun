@@ -120,7 +120,7 @@ export function PayPanel({ bill, slotId, amount, name, onPaid }: { bill: Bill; s
           <Breakdown rows={[
             { label: "You pay", value: `${fmt(quote.input.amount, chosen.decimals)} ${chosen.symbol}` },
             { label: `${name} receives`, value: `at least ${fmt(quote.usdcRequired, 6)} USDC`, hint: "straight to their wallet" },
-            { label: "Your bill", value: `${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${bill.currency}`, hint: `1 USD = ${(1 / quote.fx.usdPerUnit).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${bill.currency} (CoinGecko)` },
+            { label: "Your bill", value: `${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${bill.currency}`, hint: bill.currency === "USD" ? undefined : `1 USD = ${(1 / quote.fx.usdPerUnit).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${bill.currency} (CoinGecko)` },
             { label: "Price impact", value: quote.priceImpactPct < 0.0005 ? "negligible" : `${(quote.priceImpactPct * 100).toFixed(2)}%` },
             { label: "Price protection", value: quote.slippageBps ? `${quote.slippageBps / 100}% max` : "no swap needed", hint: quote.slippageBps ? "if the price moves more, the payment is refused" : undefined },
             { label: "Network fee", value: "paid in SOL by you" },

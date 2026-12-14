@@ -46,7 +46,7 @@ CoinGecko data is what makes pay-with-any-token possible, and it is shown (with 
 
 | Where | Endpoint | Used for |
 |---|---|---|
-| Quotes | `exchange_rates` | Converting the bill's currency (NGN, EUR, GBP, CAD, AUD, MYR, PHP) to USD. The rate is shown on the price ticket. |
+| Quotes | `exchange_rates` | Converting the bill's currency (NGN, EUR, GBP, CAD, AUD, MYR, PHP) to USD. The rate is shown on the price ticket. A bill in USD needs no conversion. |
 | Quotes | onchain `simple/networks/solana/token_price` with total reserve | Live USD price and pool liquidity of the token being paid with |
 | Token picker | onchain `networks/solana/tokens/multi` | Name, symbol, decimals, logo, price and liquidity for every token in the wallet, in one request |
 | Risk flags | onchain `networks/solana/tokens/{address}/info` | GeckoTerminal safety score and honeypot flag, which decide whether a token is blocked |
