@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { billCard, cardKeyboard, reserved } from "./card.js";
-import { claimable, isExpired, shareOf, type Bill, type Slot } from "./bills.js";
+import { claimable, isExpired, shareOf, splitAmounts, type Bill, type Slot } from "./bills.js";
 
 const bill = (o: Partial<Bill> = {}): Bill => ({
   ref: "r", creatorId: 1, amount: 60000, currency: "NGN", note: "Dinner", merchantWallet: "w", paysOther: false, status: "open", mode: "equal",
@@ -124,4 +124,15 @@ test("an expired bill says so and has no buttons; a live one says how long it is
   // Paid bills are never "expired", whatever their timestamp says.
   assert.equal(isExpired({ status: "paid", expiresAt: new Date(0) }), false);
   assert.equal(isExpired({ status: "open", expiresAt: null }), false);
+});
+
+test("with the host in, the others pay the rounded-down share and the host's own share takes the leftover cents", () => {
+  const r = splitAmounts(200, 3, true);
+  assert.deepEqual(r, { other: 66.66, host: 66.68 });
+  assert.equal(Math.round((r.other * 2 + r.host) * 100) / 100, 200);
+  assert.deepEqual(splitAmounts(60000, 4, true), { other: 15000, host: 15000 });
+});
+
+test("with the host not in the split, shares round up so the payers cover the total", () => {
+  assert.deepEqual(splitAmounts(100, 3, false), { other: 33.34, host: 33.34 });
 });

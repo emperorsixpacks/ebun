@@ -30,7 +30,7 @@ export function billCard(bill: Bill, slots: Slot[], members: Member[] = []): str
   if (bill.mode === "equal" && !named) {
     const bar = payers.map((s) => (done(s) ? "✅" : "⬜")).join("");
     const names = payers.filter(done).map((s) => s.payerName || s.label).filter(Boolean);
-    return `${title}\n${total} split ${slots.length} ways: ${n(slots[0]!.amount)} each\n${bar}  ${paid} of ${payers.length} paid${names.length ? `\nPaid: ${names.join(", ")}` : ""}${finished}`;
+    return `${title}\n${total} split ${slots.length} ways: ${n((payers[0] ?? slots[0]!).amount)} each\n${bar}  ${paid} of ${payers.length} paid${names.length ? `\nPaid: ${names.join(", ")}` : ""}${finished}`;
   }
   // Custom and join-first splits list each person with their own amount.
   const lines = slots.map((s) => s.status === "covered"

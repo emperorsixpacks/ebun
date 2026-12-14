@@ -83,6 +83,17 @@ export async function setPayoutWallet(telegramId: number, address: string) {
 /** Round a share up to the cent so the shares always cover the total. */
 export const shareOf = (total: number, people: number) => Math.ceil((total / people) * 100 - 1e-9) / 100;
 
+/**
+ * What each person pays when a total is split equally. When the host is one of them, the others pay the fair amount rounded down
+ * and the host's own share takes the leftover cents, so the host carries the extra and nobody else overpays.
+ * When the host is not in the split, shares round up so the payers always cover the total.
+ */
+export function splitAmounts(total: number, people: number, hostIn: boolean): { other: number; host: number } {
+  if (!hostIn) { const s = shareOf(total, people); return { other: s, host: s }; }
+  const other = Math.floor((total / people) * 100 + 1e-9) / 100;
+  return { other, host: Math.round((total - other * (people - 1)) * 100) / 100 };
+}
+
 export interface Allocation { name: string; amount: number; mine?: boolean }
 
 /** Someone tagged on a bill. Only they can pay their share. */
@@ -154,17 +165,17 @@ export async function createBill(input: NewBill): Promise<Bill> {
       // Tagged people: an equal share each, plus the host's own covered share if they're in.
       const people = targets.length + (input.creatorIn ? 1 : 0);
       if (people > 50) throw new Error("You can tag up to 50 people.");
-      const each = shareOf(total, people);
-      if (input.creatorIn) slots.push({ label: hostName, amount: each, covered: true });
-      for (const t of targets) slots.push({ label: t.name.slice(0, 40), amount: each, covered: false, userId: t.userId, username: t.username ? handle(t.username) : undefined });
+      const { other, host } = splitAmounts(total, people, !!input.creatorIn);
+      if (input.creatorIn) slots.push({ label: hostName, amount: host, covered: true });
+      for (const t of targets) slots.push({ label: t.name.slice(0, 40), amount: other, covered: false, userId: t.userId, username: t.username ? handle(t.username) : undefined });
     } else if (input.collect) {
       mode = "join";
     } else {
       const n = input.shares ?? 1;
       if (!Number.isInteger(n) || n < 1 || n > 50) throw new Error("A bill can be split between 1 and 50 people.");
       if (input.creatorIn && n < 2) throw new Error("To cover your own share, split between at least 2 people.");
-      const each = shareOf(total, n);
-      slots = Array.from({ length: n }, (_, i) => ({ label: input.creatorIn && i === 0 ? hostName : "", amount: each, covered: !!input.creatorIn && i === 0 }));
+      const { other, host } = splitAmounts(total, n, !!input.creatorIn);
+      slots = Array.from({ length: n }, (_, i) => ({ label: input.creatorIn && i === 0 ? hostName : "", amount: input.creatorIn && i === 0 ? host : other, covered: !!input.creatorIn && i === 0 }));
     }
   }
 
@@ -302,12 +313,13 @@ export async function lockBill(ref: string, userId: number): Promise<Bill> {
       `select m.user_id, u.first_name, u.username from bill_members m join users u on u.telegram_id = m.user_id where m.bill_ref = $1 order by m.joined_at`, [ref])).rows;
     const others = members.filter((m) => Number(m.user_id) !== userId).length;
     if (others < 1) throw new Error("Nobody has joined yet. Ask people to tap Join.");
-    const each = shareOf(Number(b.amount), members.length);
+    const hostIn = members.some((m) => Number(m.user_id) === userId);
+    const { other, host: hostShare } = splitAmounts(Number(b.amount), members.length, hostIn);
     for (const [i, m] of members.entries()) {
       const host = Number(m.user_id) === userId;
       await client.query(
         "insert into bill_slots (bill_ref, position, label, amount, user_id, status) values ($1, $2, $3, $4, $5, $6)",
-        [ref, i + 1, m.first_name || m.username || "Someone", each.toFixed(2), m.user_id, host ? "covered" : "open"]);
+        [ref, i + 1, m.first_name || m.username || "Someone", (host ? hostShare : other).toFixed(2), m.user_id, host ? "covered" : "open"]);
     }
     const out = await client.query<Row>("update bills set status = 'open', expires_at = now() + ($2 || ' minutes')::interval where ref = $1 returning *", [ref, String(BILL_TTL_MINUTES)]);
     await client.query("commit");
