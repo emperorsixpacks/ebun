@@ -1,5 +1,6 @@
 import Coingecko from "@coingecko/coingecko-typescript";
 import { num, type Maybe } from "./format.js";
+import { trackedFetch } from "./usage.js";
 import { takeaway } from "./takeaway.js";
 import type { Point, Range } from "./chart.js";
 
@@ -21,7 +22,7 @@ let client: Coingecko | undefined;
 const sdk = (): Coingecko => {
   if (client) return client;
   const key = process.env.COINGECKO_API_KEY;
-  const common = { timeout: 15_000, maxRetries: 2 };
+  const common = { timeout: 15_000, maxRetries: 2, fetch: trackedFetch };
   return (client = new Coingecko(
     process.env.COINGECKO_PLAN === "pro" ? { ...common, proAPIKey: key, environment: "pro" } : { ...common, demoAPIKey: key, environment: "demo" },
   ));

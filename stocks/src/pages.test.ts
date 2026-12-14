@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emailBlock, emailPreviewPage, groupEmail, groupPage, stockEmail, stockPage } from "./pages.js";
+import { emailBlock, emailPreviewPage, groupEmail, groupPage, stockEmail, stockPage, usagePage } from "./pages.js";
 import type { Stock } from "./data.js";
 
 const s: Stock = { id: "t", symbol: "tslax", name: "Tesla <xStock>", image: null, address: "A1", price: 349.95, change24h: 0.1, change7d: -13.9, volume24h: 1_240_000, liquidity: 2_010_000, takeaway: "TSLAX is down 13.90% over 7 days." };
@@ -75,4 +75,16 @@ test("a hostile stock name cannot break out of the page's script", () => {
   const script = html.slice(html.indexOf("function nativeShare"), html.indexOf("function cp("));
   assert.ok(!script.includes("</script>") && !script.includes("<img"), script);
   assert.match(script, /\\u003c\/script>/);
+});
+
+test("the CoinGecko usage page lists every endpoint with its live count", () => {
+  const html = usagePage([
+    { name: "Ebun Stocks", usage: { since: "2026-12-14T00:00:00.000Z", requests: 7, failed: 1, endpoints: [{ endpoint: "/coins/markets", requests: 5, failed: 1 }, { endpoint: "/onchain/networks/solana/tokens/:address/ohlcv/:timeframe", requests: 2, failed: 0 }] } },
+    { name: "Ebun Pay", usage: null },
+  ]);
+  assert.match(html, /How Ebun uses CoinGecko/);
+  assert.match(html, /<code>\/coins\/markets<\/code>[\s\S]*?<td>5<\/td><td><span class="down">1<\/span><\/td>/);
+  assert.match(html, /<code>\/ohlc<\/code>[\s\S]*?<td>2<\/td>/);
+  assert.match(html, /Counts for Ebun Pay could not be read/);
+  assert.match(html, /<b>7<\/b>/);
 });

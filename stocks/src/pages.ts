@@ -1,5 +1,6 @@
 import { esc, NA, pct, price, usd } from "./format.js";
 import { RANGES, type Range } from "./chart.js";
+import { ENDPOINT_PURPOSE, type Usage } from "./usage.js";
 import type { Stock } from "./data.js";
 
 const CSS = `
@@ -21,7 +22,7 @@ footer{margin-top:30px}.share button,.share .btn{margin:0 6px 6px 0}.frame{borde
 
 const shell = (title: string, body: string, head = "") =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>${head}<style>${CSS}</style></head><body><main>${body}
-<footer class="small soft">Prices, volume, liquidity and holder data provided by <a href="https://www.coingecko.com?utm_source=ebun-stocks&utm_medium=referral" rel="noopener">CoinGecko</a>. Not financial advice.</footer></main></body></html>`;
+<footer class="small soft">Prices, volume, liquidity and holder data provided by <a href="https://www.coingecko.com?utm_source=ebun-stocks&utm_medium=referral" rel="noopener">CoinGecko</a>. <a href="/coingecko">How we use it</a>. Not financial advice.</footer></main></body></html>`;
 
 /** What a pasted link shows in Telegram, WhatsApp, X, Slack and iMessage. */
 const preview = (o: { title: string; description: string; image: string; url: string }) =>
@@ -243,4 +244,39 @@ function cpHtml(html,plain,b){if(window.ClipboardItem&&navigator.clipboard&&navi
 function pick(id,b,html){let n=id&&document.getElementById(id);if(!n){n=document.createElement('div');n.innerHTML=html;n.style.position='fixed';n.style.left='-9999px';document.body.appendChild(n)}const r=document.createRange();r.selectNodeContents(n);const s=getSelection();s.removeAllRanges();s.addRange(r);if(!id){document.execCommand('copy');s.removeAllRanges();n.remove();flash(b)}else b.textContent='Selected: now press Ctrl+C'}
 </script>`,
   );
+}
+
+/** "How Ebun uses CoinGecko": every endpoint, what it drives, and live request counts. `sources` are the usage of each running service. */
+export function usagePage(sources: { name: string; usage: Usage | null }[]): string {
+  const merged = new Map<string, { requests: number; failed: number }>();
+  for (const s of sources) for (const e of s.usage?.endpoints ?? []) {
+    const m = merged.get(e.endpoint) ?? { requests: 0, failed: 0 };
+    merged.set(e.endpoint, { requests: m.requests + e.requests, failed: m.failed + e.failed });
+  }
+  const forPurpose = (match: string) => [...merged].filter(([k]) => k.includes(match));
+  const rows = ENDPOINT_PURPOSE.map((p) => {
+    const hits = forPurpose(p.match);
+    const n = hits.reduce((a, [, v]) => a + v.requests, 0), f = hits.reduce((a, [, v]) => a + v.failed, 0);
+    return `<tr><td style="text-align:left">${esc(p.product)}</td><td style="text-align:left"><code>${esc(p.match)}</code></td><td class="take" style="color:var(--ink)">${esc(p.purpose)}</td><td>${n.toLocaleString()}</td><td>${f ? `<span class="down">${f}</span>` : "0"}</td></tr>`;
+  }).join("");
+  const total = [...merged.values()].reduce((a, v) => a + v.requests, 0);
+  const since = sources.map((s) => s.usage?.since).filter(Boolean).sort()[0];
+  const unreachable = sources.filter((s) => !s.usage).map((s) => s.name);
+  return shell("How Ebun uses CoinGecko", `
+<h1>How Ebun uses CoinGecko</h1>
+<p class="soft">Every price, change, volume, liquidity figure, safety flag, chart and holder count in Ebun comes from the CoinGecko API. If CoinGecko has no value we say "not available". We never fill a gap with a guess.</p>
+<div class="card"><div class="stats">
+  <div><b>${total.toLocaleString()}</b><span class="small soft">requests${since ? ` since ${esc(new Date(since).toUTCString())}` : ""}</span></div>
+  <div><b>${ENDPOINT_PURPOSE.length}</b><span class="small soft">CoinGecko endpoints</span></div>
+  <div><b>2</b><span class="small soft">products: Pay and Stocks</span></div>
+</div>${unreachable.length ? `<p class="small soft">Counts for ${esc(unreachable.join(", "))} could not be read just now.</p>` : ""}</div>
+<table class="grid"><thead><tr><th>Product</th><th>Endpoint</th><th style="text-align:left">What it drives</th><th>Requests</th><th>Failed</th></tr></thead><tbody>${rows}</tbody></table>
+<h2>Using it carefully</h2>
+<ul class="soft">
+<li>Responses are cached: the stock list for 1 minute, the token-address map for 6 hours, price history for 5 minutes, holder and pool detail for 10 minutes, daily candles for 30 minutes, token safety for 10 minutes and exchange rates for 1 minute.</li>
+<li>Many people asking at once share one request. If CoinGecko errors, the last good answer is served instead of an error.</li>
+<li>Payment quotes always use a fresh price, and the swap is refused if it falls more than 3% short of CoinGecko's price.</li>
+<li>Token safety fails closed: a token CoinGecko can't vouch for is not accepted for payment.</li>
+</ul>
+<p class="small soft">Counts are for this running server and reset when it restarts. Machine-readable: <a href="/api/usage">/api/usage</a>.</p>`);
 }

@@ -3,7 +3,8 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { chartSvg, isRange, type Range } from "./chart.js";
 import { cached, findStock, listStocks, priceSeries, stockDetail, type Stock } from "./data.js";
-import { dashboard, emailPreviewPage, embedPage, groupEmail, groupPage, stockEmail, stockPage } from "./pages.js";
+import { dashboard, emailPreviewPage, embedPage, groupEmail, groupPage, stockEmail, stockPage, usagePage } from "./pages.js";
+import { coingeckoUsage, type Usage } from "./usage.js";
 import { isTheme, listCardSvg, stockCardSvg } from "./share.js";
 import { toGif, toPng } from "./render.js";
 
@@ -16,6 +17,16 @@ const rangeOf = (v: string | undefined): Range => (v && isRange(v) ? v : "7d");
 const failed = (c: { text: (s: string, n: 502) => Response }) => c.text("CoinGecko data is unavailable right now. Try again shortly.", 502);
 
 app.get("/health", (c) => c.json({ ok: true }));
+
+/** The usage of the API service too, when its address is known, so the page covers both products. */
+const apiUsage = async (): Promise<Usage | null> => {
+  const base = process.env.API_URL?.replace(/\/$/, "");
+  if (!base) return null;
+  try { const r = await fetch(`${base}/usage`, { signal: AbortSignal.timeout(5000) }); return r.ok ? ((await r.json()) as Usage) : null; } catch { return null; }
+};
+
+app.get("/api/usage", (c) => c.json(coingeckoUsage()));
+app.get("/coingecko", async (c) => c.html(usagePage([{ name: "Ebun Stocks", usage: coingeckoUsage() }, ...(process.env.API_URL ? [{ name: "Ebun Pay", usage: await apiUsage() }] : [])])));
 
 app.get("/", async (c) => {
   try { return c.html(dashboard(await listStocks())); } catch (e) { console.error(e); return failed(c); }
