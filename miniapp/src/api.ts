@@ -50,3 +50,24 @@ export interface PayableToken {
 }
 export const fetchTokens = (billRef: string, wallet: string, slotId: number) =>
   call<{ tokens: PayableToken[] }>(`/bills/${ref(billRef)}/tokens?wallet=${encodeURIComponent(wallet)}&slot=${slotId}`).then((r) => r.tokens);
+
+export interface StockInfo {
+  symbol: string; name: string; image: string | null; mint: string;
+  priceUsd: number | null; change24h: number | null; change7d: number | null; liquidityUsd: number | null; volume24hUsd: number | null;
+  takeaway: string; gtScore: number | null; blockedReason?: string;
+  min: number; max: number; acknowledged: boolean; notice: string[];
+}
+export interface BuyQuote {
+  orderId: string; transaction: string; expiresAt: string; ttlSeconds: number;
+  input: { mint: string; amount: string; decimals: number };
+  stock: { symbol: string; name: string; mint: string; decimals: number; priceUsd: number };
+  usd: number; expectOut: string; minOut: string; priceImpactPct: number; slippageBps: number; shortfallPct: number;
+}
+export const fetchStock = (symbol: string) => call<StockInfo>(`/buy/${ref(symbol)}`);
+export const acceptNotice = () => call<{ ok: true }>("/buy/ack", { method: "POST", body: {} });
+export const fetchBuyTokens = (symbol: string, wallet: string, usd: number) =>
+  call<{ tokens: PayableToken[] }>(`/buy/${ref(symbol)}/tokens?wallet=${encodeURIComponent(wallet)}&usd=${usd}`).then((r) => r.tokens);
+export const requestBuyQuote = (symbol: string, wallet: string, inputMint: string, usd: number) =>
+  call<BuyQuote>(`/buy/${ref(symbol)}/quote`, { method: "POST", body: { wallet, inputMint, usd } });
+export const submitBuySigned = (orderId: string, signedTransaction: string) => call<{ signature: string }>(`/buy/orders/${ref(orderId)}/submit`, { method: "POST", body: { signedTransaction } });
+export const confirmBuyOrder = (orderId: string) => call<{ status: "confirmed" | "pending" | "failed"; signature?: string; received?: string }>(`/buy/orders/${ref(orderId)}/confirm`, { method: "POST" });

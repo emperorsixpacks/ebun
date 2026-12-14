@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { fetchBill, type Bill } from "./api";
 import { Amount, Attribution, Badge, Logo, Receipt, Skeleton, Ticket } from "./ui";
 import { PayPanel, type ReceiptData } from "./Pay";
+import { BuyScreen } from "./Buy";
 import { inTelegram, tg } from "./tg";
 import { walletConfigured } from "./wallet/appkit";
 
@@ -26,6 +27,9 @@ function useBill(): State {
 
 export function App() {
   if (!inTelegram()) return <TelegramOnly />;
+  // ?buy=<symbol> opens the stock purchase; anything else is a bill.
+  const buy = new URLSearchParams(location.search).get("buy");
+  if (buy) { tg()?.ready(); tg()?.expand(); return <BuyScreen symbol={buy} />; }
   return <BillScreen />;
 }
 

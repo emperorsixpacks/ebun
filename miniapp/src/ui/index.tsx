@@ -113,8 +113,8 @@ export function Skeleton({ rows = 3, label }: { rows?: number; label: string }) 
 }
 
 /** Shown after a payment confirms. The check draws itself in. */
-export function Receipt({ name, note, amount, currency, rows, explorerUrl, onDone }: {
-  name: string; note: string; amount: number; currency: string;
+export function Receipt({ name, note, amount, currency, rows, explorerUrl, onDone, title = "Paid", message }: {
+  name: string; note: string; amount: number; currency: string; title?: string; message?: ReactNode;
   rows: { label: string; value: ReactNode }[]; explorerUrl?: string; onDone?: () => void;
 }) {
   return (
@@ -124,8 +124,8 @@ export function Receipt({ name, note, amount, currency, rows, explorerUrl, onDon
           <circle cx="26" cy="26" r="24" />
           <path d="M15 27l8 8 14-16" />
         </svg>
-        <h1>Paid</h1>
-        <p className="soft">{name} has been paid{note ? ` for ${note}` : ""}.</p>
+        <h1>{title}</h1>
+        <p className="soft">{message ?? `${name} has been paid${note ? ` for ${note}` : ""}.`}</p>
         <Amount value={amount} currency={currency} hero />
         <Breakdown rows={rows} />
         {explorerUrl && <a className="receipt__link" href={explorerUrl} target="_blank" rel="noreferrer">View the transaction on Solscan</a>}
