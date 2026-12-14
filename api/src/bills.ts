@@ -332,3 +332,23 @@ export async function nameOf(userId: number): Promise<string> {
 
 /** 9WzD…AWWM: enough to recognise a wallet without printing all 44 characters. */
 export const shortAddress = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+
+export interface WaitingBill { ref: string; amount: number; currency: string; note: string; creatorId: number }
+
+/**
+ * Someone tagged in a group by @username may never have talked to the bot, so we only know their handle.
+ * The first time they start the bot we learn their Telegram id: tie every open share reserved for that handle to it, and return those bills.
+ * From then on the bot can message them directly.
+ */
+export async function claimWaiting(userId: number, username?: string | null): Promise<WaitingBill[]> {
+  if (!username) return [];
+  const { rows } = await db().query<{ ref: string; amount: string; currency: string; note: string; creator_id: string }>(
+    `update bill_slots s set user_id = $1
+       from bills b
+      where s.bill_ref = b.ref and s.user_id is null and s.username = $2 and s.status = 'open'
+        and b.status = 'open' and (b.expires_at is null or b.expires_at > now())
+      returning b.ref, s.amount, b.currency, b.note, b.creator_id`,
+    [userId, handle(username)],
+  );
+  return rows.map((r) => ({ ref: r.ref, amount: Number(r.amount), currency: r.currency, note: r.note, creatorId: Number(r.creator_id) }));
+}
