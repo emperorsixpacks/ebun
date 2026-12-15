@@ -109,7 +109,7 @@ const ENDPOINTS: [string, string][] = [
   ["/onchain …/pools", "which pools hold the stock"], ["/onchain …/trades", "recent buys and sells"],
   ["/onchain …/tokens/{addr}/info", "safety score, mint and freeze rights"],
 ];
-const Endpoints: React.FC = () => {
+export const Endpoints: React.FC = () => {
   const head = useIn(4, 14);
   return (
     <AbsoluteFill style={{ background: C.bg, padding: "40px 72px" }}>

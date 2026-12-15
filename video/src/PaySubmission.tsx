@@ -19,7 +19,7 @@ export const PAY_SCENES: { id: Id; seconds: number }[] = [
 ];
 export const payFrames = () => Math.round(PAY_SCENES.reduce((a, s) => a + s.seconds, 0) * PAY_FPS);
 
-const Big: React.FC<{ lines: [string, number, string, number?][] }> = ({ lines }) => (
+export const Big: React.FC<{ lines: [string, number, string, number?][] }> = ({ lines }) => (
   <AbsoluteFill style={{ background: C.bg, justifyContent: "center", padding: "0 96px" }}>
     {lines.map(([text, size, color, at], i) => {
       const k = useIn(at ?? 4 + i * 26, 14);
@@ -28,7 +28,7 @@ const Big: React.FC<{ lines: [string, number, string, number?][] }> = ({ lines }
   </AbsoluteFill>
 );
 
-const Points: React.FC<{ title: string; items: [string, string][]; start?: number; gap?: number }> = ({ title, items, start = 34, gap = 56 }) => (
+export const Points: React.FC<{ title: string; items: [string, string][]; start?: number; gap?: number }> = ({ title, items, start = 34, gap = 56 }) => (
   <AbsoluteFill style={{ background: C.bg, padding: "0 96px", justifyContent: "center" }}>
     <div style={{ color: C.paper, fontSize: 52, fontWeight: 700, lineHeight: 1.1, opacity: useIn(4, 14) }}>{title}</div>
     {items.map(([big, rest], i) => {
