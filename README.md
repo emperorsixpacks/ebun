@@ -64,6 +64,15 @@ CoinGecko data is what makes pay-with-any-token possible, and it is shown (with 
 
 Every request is counted by endpoint and listed with live numbers on the public page `/coingecko` of the stocks service (https://ebun-stocks.onrender.com/coingecko). Responses are cached, and if CoinGecko fails the last good copy is served for stock data. Payment quotes always use a fresh price and never a stale one. If a value is missing the UI says "not available", never a guess. Pages and images carry the text "Data from CoinGecko".
 
+### Attribution
+
+Following CoinGecko's attribution guide, every place that shows CoinGecko data credits it next to the data, in these words: "Data provided by CoinGecko" (price and market data, and on-chain data, which reaches us through the CoinGecko API).
+
+- Web pages (dashboard, stock pages, embeds, email blocks) and the Mini App carry the line with a link to coingecko.com tagged `?utm_source=ebun&utm_medium=referral`.
+- Pictures made on the server (the share cards, the what's-moving card, charts) have the line in their footer, so it travels with them.
+- Bot messages that show data (the analyst's answers, alerts, the watchlist, the weekly recap) end with it.
+- Ebun is built for the CoinGecko Long Tail hackathon. It is not endorsed by CoinGecko and doesn't say otherwise. We use the text credit; we haven't added the logo, which would come from CoinGecko's brand kit.
+
 ### Where CoinGecko decides, not just displays
 
 Showing numbers is the easy part. These are the places where a CoinGecko number changes what the product does:
