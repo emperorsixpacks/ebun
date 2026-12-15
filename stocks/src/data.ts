@@ -144,8 +144,26 @@ export const priceSeries = (address: string, range: Range, coinId?: string) =>
     } catch (e) { if (!coinId) throw e; }
     if (onchain.length >= 3 || !coinId) return onchain;
     const mc = (await sdk().coins.marketChart.get(coinId, { vs_currency: "usd", days: DAYS[range] })) as unknown as { prices: number[][] };
-    return mc.prices.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => ({ t: p[0]!, c: p[1]! }));
+    // CoinGecko market_chart uses milliseconds; onchain OHLCV uses Unix seconds.
+    return mc.prices.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => ({ t: Math.floor(p[0]! / 1000), c: p[1]! }));
   });
+
+export interface PriceHistorySummary { maxDrawdown90d: Maybe }
+
+/** Summarize only complete windows; sparse or stale chart history is reported as unavailable. */
+export async function priceHistorySummary(s: Pick<Stock, "address" | "id">, now = Date.now()): Promise<PriceHistorySummary> {
+  const points = (await priceSeries(s.address, "90d", s.id)).filter((p) => p.c > 0).sort((a, b) => a.t - b.t);
+  const nowSeconds = now / 1000;
+  const day = 86_400;
+  const recentEnough = points.length >= 2 && points[points.length - 1]!.t >= nowSeconds - 3 * day;
+  let peak = 0, maxDrawdown = 0;
+  for (const point of points) {
+    peak = Math.max(peak, point.c);
+    if (peak > 0) maxDrawdown = Math.min(maxDrawdown, (point.c - peak) / peak * 100);
+  }
+  const maxDrawdown90d = recentEnough && points[0]!.t <= nowSeconds - 87 * day && points.length >= 20 ? maxDrawdown : null;
+  return { maxDrawdown90d };
+}
 
 export interface Detail {
   holders: Maybe;

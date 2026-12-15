@@ -1,7 +1,7 @@
 import Groq from "groq-sdk";
 import { listPayments } from "@ebun/api";
 import type { Turn } from "./session.js";
-import { LIMITS, categoryStats, dailyCandles, findStock, listStocks, recentTrades, signalsFor, stockProfile, whatsMoving, type Stock } from "@ebun/stocks";
+import { LIMITS, categoryStats, dailyCandles, findStock, listStocks, priceHistorySummary, recentTrades, signalsFor, stockProfile, whatsMoving, type Stock } from "@ebun/stocks";
 
 /**
  * The analyst answers questions about tokenized stocks using only what its tools return, and can PROPOSE a watch or a buy.
@@ -40,7 +40,7 @@ export const TOOLS: Groq.Chat.Completions.ChatCompletionTool[] = [
     min_liquidity_usd: { type: "number", description: "Skip stocks with less pool liquidity than this. Defaults to $250,000, because smaller pools give wild percentages from a few trades. Pass 0 only if asked for tiny pools." },
     limit: { type: "integer", minimum: 1, maximum: 15 },
   }, ["sort_by"]),
-  fn("stock_detail", "Everything CoinGecko has on one stock: price and moves, volume, liquidity, market cap, buys and sells, holders, safety score, issuer controls, recent trades and signals.", { symbol: { type: "string", description: "Ticker or name, like nvdax or tesla" } }, ["symbol"]),
+  fn("stock_detail", "Everything CoinGecko has on one stock: price and moves, 30-day price change, largest peak-to-trough drop over 90 days, volume, liquidity, buys and sells, holders, safety score, issuer controls, recent trades and signals.", { symbol: { type: "string", description: "Ticker or name, like nvdax or tesla" } }, ["symbol"]),
   fn("my_payments", "This person's confirmed payments, newest first: who paid, how much, which token was used, and the transaction. Use for questions like who paid me, what did I pay, or payments made with a given token.", {
     direction: { type: "string", enum: ["received", "sent"], description: "received = bills they made that were paid; sent = bills they paid" },
     search: { type: "string", description: "Optional word to match the note, the other person or the token symbol" },
@@ -83,12 +83,13 @@ export const liveDeps = (watched: Deps["watched"]): Deps => ({
   categories: () => categoryStats().catch(() => ({})),
   moving: (all) => whatsMoving(all, 8).map((m) => ({ symbol: m.stock.symbol.toUpperCase(), signals: m.signals.map((x) => x.text) })),
   detail: async (s) => {
-    const [profile, trades, candles] = await Promise.all([stockProfile(s).catch(() => undefined), recentTrades(s.address).catch(() => undefined), dailyCandles(s.address, 8).catch(() => undefined)]);
+    const [profile, trades, candles, history] = await Promise.all([stockProfile(s).catch(() => undefined), recentTrades(s.address).catch(() => undefined), dailyCandles(s.address, 8).catch(() => undefined), priceHistorySummary(s).catch(() => undefined)]);
     const buys = trades?.filter((t) => t.kind === "buy") ?? [], sells = trades?.filter((t) => t.kind === "sell") ?? [];
     return {
       ...brief(s), change1hPct: r(s.change1h),
       last24h: s.pressure24h ? { buys: s.pressure24h.buys, sells: s.pressure24h.sells, buyers: s.pressure24h.buyers, sellers: s.pressure24h.sellers } : null,
       coingeckoRank: profile?.rank ?? null, fromAllTimeHighPct: r(profile?.athChangePct), change30dPct: r(profile?.change30d), change1yPct: r(profile?.change1y),
+      largestPeakToTroughDrop90dPct: r(history?.maxDrawdown90d),
       safetyScoreOutOf100: r(profile?.gtScore, 0), holders: profile?.holders ?? null, top10HoldersPct: r(profile?.top10Pct, 1),
       issuerCanCreateMoreTokens: profile?.mintable ?? null, issuerCanFreezeAccounts: profile?.freezable ?? null,
       recentLargeTrades: trades ? { buys: buys.length, sells: sells.length, buyUsd: r(buys.reduce((a, t) => a + t.usd, 0), 0), sellUsd: r(sells.reduce((a, t) => a + t.usd, 0), 0) } : null,

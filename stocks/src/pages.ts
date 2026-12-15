@@ -166,9 +166,13 @@ const yesNo = (v: boolean | null) => (v === null ? NA : v ? "yes" : "no");
 const num0 = (v: number | null) => (v === null ? NA : v.toLocaleString("en-US", { maximumFractionDigits: 0 }));
 
 /** The extra CoinGecko panels on a stock page. Each is left out when CoinGecko had nothing for it. */
-function analyticsPanels(s: Stock, profile?: Profile, trades?: Trade[], signals?: Signal[]): string {
+function analyticsPanels(s: Stock, profile?: Profile, trades?: Trade[], signals?: Signal[], history?: { maxDrawdown90d: number | null }): string {
   const out: string[] = [];
   if (signals?.length) out.push(`<h2>Signals</h2><div class="card"><ul style="margin:0;padding-left:18px">${signals.map((x) => `<li${x.level === "watch" ? ' style="font-weight:600"' : ""}>${esc(x.text)}</li>`).join("")}</ul><p class="small soft">Each line comes from a fixed rule applied to CoinGecko's numbers. Bold ones are worth a look now. They describe what happened and don't predict what comes next.</p></div>`);
+  if (history?.maxDrawdown90d !== null && history?.maxDrawdown90d !== undefined) {
+    const move = profile?.change30d === null || profile?.change30d === undefined ? "30-day change not available" : `${pct(profile.change30d)} over 30 days`;
+    out.push(`<h2>Recent price history</h2><div class="card"><p>${esc(move)}. The largest drop from a previous peak over 90 days was <b class="${cls(history.maxDrawdown90d)}">${pct(history.maxDrawdown90d)}</b>.</p><p class="small soft">The 90-day drop is calculated from CoinGecko chart prices, using onchain history where available. It describes the past and does not predict future prices.</p></div>`);
+  }
   const p = s.pressure24h;
   if (p && p.buys + p.sells > 0) {
     const total = p.buys + p.sells, buyPct = Math.round((p.buys / total) * 100);
@@ -191,7 +195,7 @@ function analyticsPanels(s: Stock, profile?: Profile, trades?: Trade[], signals?
   return out.join("\n");
 }
 
-export function stockPage(s: Stock, range: Range, origin: string, extra: { profile?: Profile; trades?: Trade[]; signals?: Signal[] } = {}): string {
+export function stockPage(s: Stock, range: Range, origin: string, extra: { profile?: Profile; trades?: Trade[]; signals?: Signal[]; history?: { maxDrawdown90d: number | null } } = {}): string {
   const k = encodeURIComponent(s.symbol);
   const page = `${origin}/s/${k}?range=${range}`;
   const embed = `${origin}/embed/${k}?range=${range}`;
@@ -212,7 +216,7 @@ export function stockPage(s: Stock, range: Range, origin: string, extra: { profi
 <div class="tabs">${tabs}</div>
 <iframe class="frame" src="/embed/${k}?range=${range}" title="${esc(s.name)} interactive chart"></iframe>
 ${shareBar(page, `${s.name} (${s.symbol.toUpperCase()}): ${s.takeaway}`, { still: emailPng, animated: emailGif, plain }, `/email/${k}?range=${range}`)}
-${analyticsPanels(s, extra.profile, extra.trades, extra.signals)}
+${analyticsPanels(s, extra.profile, extra.trades, extra.signals, extra.history)}
 <h2>The share card</h2>
 <img class="card-img" src="${png}" alt="${esc(s.name)} share card" width="1200" height="630">
 <p class="small soft">Animated version for email and chats: <a href="${gif}">${gif}</a> · <a href="${png}&theme=dark">dark card</a></p>

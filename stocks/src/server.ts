@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { chartSvg, isRange, type Range } from "./chart.js";
 import { signalsFor } from "./signals.js";
-import { cached, categoryStats, dailyCandles, findStock, listStocks, priceSeries, recentTrades, stockDetail, stockProfile, type Stock } from "./data.js";
+import { cached, categoryStats, dailyCandles, findStock, listStocks, priceHistorySummary, priceSeries, recentTrades, stockDetail, stockProfile, type Stock } from "./data.js";
 import { dashboard, emailPreviewPage, embedPage, groupEmail, groupPage, stockEmail, stockPage, usagePage } from "./pages.js";
 import { coingeckoUsage, type Usage } from "./usage.js";
 import { isTheme, listCardSvg, stockCardSvg } from "./share.js";
@@ -42,8 +42,8 @@ app.get("/s/:symbol", async (c) => {
     const s = await findStock(c.req.param("symbol"));
     if (!s) return c.text("No such stock.", 404);
     // The longer view and the latest trades are extras: a failure leaves their panels out instead of failing the page.
-    const [profile, trades, candles, detail] = await Promise.all([stockProfile(s).catch(() => undefined), recentTrades(s.address).catch(() => undefined), dailyCandles(s.address, 8).catch(() => undefined), stockDetail(s.address).catch(() => undefined)]);
-    return c.html(stockPage(s, rangeOf(c.req.query("range")), origin(c.req.url), { profile, trades, signals: signalsFor(s, { candles, detail, profile }) }));
+    const [profile, trades, candles, detail, history] = await Promise.all([stockProfile(s).catch(() => undefined), recentTrades(s.address).catch(() => undefined), dailyCandles(s.address, 8).catch(() => undefined), stockDetail(s.address).catch(() => undefined), priceHistorySummary(s).catch(() => undefined)]);
+    return c.html(stockPage(s, rangeOf(c.req.query("range")), origin(c.req.url), { profile, trades, history, signals: signalsFor(s, { candles, detail, profile }) }));
   } catch (e) { console.error(e); return failed(c); }
 });
 
