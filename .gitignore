@@ -9,3 +9,10 @@ video/public/update
 video/public/groups
 video/public/stocks
 video/public/submission
+# Local-only scripts that make the hackathon submission videos
+video/src/Submission.tsx
+video/src/PaySubmission.tsx
+video/src/AgentSubmission.tsx
+video/src/submission.ts
+video/src/paysubmission.ts
+video/src/agentsubmission.ts
