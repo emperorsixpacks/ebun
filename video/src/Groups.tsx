@@ -29,7 +29,7 @@ const Title: React.FC = () => {
   );
 };
 
-const GroupScene: React.FC = () => (
+export const GroupScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg }}>
     <Heading big="Bill the group in one line" small="You're in too, so your share is covered. The leftover cent is yours." at={150} />
     <Phone title="ebun" subtitle="3 members">
@@ -42,7 +42,7 @@ const GroupScene: React.FC = () => (
   </AbsoluteFill>
 );
 
-const DmScene: React.FC = () => (
+export const DmScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg }}>
     <Heading big="Tagged people get it privately" small="With the sender's name to tap and check, and the group it came from." at={40} />
     <Phone title="Ebun" subtitle="bot">
@@ -66,7 +66,7 @@ const AppShot: React.FC<{ src: string; from: number; seconds: number; to: number
   );
 };
 
-const AppScene: React.FC = () => {
+export const AppScene: React.FC = () => {
   const f = useCurrentFrame();
   const step = f < 120 ? 0 : f < 270 ? 1 : 2;
   const heads = [
@@ -92,7 +92,7 @@ const AppScene: React.FC = () => {
   );
 };
 
-const UpdateScene: React.FC = () => {
+export const UpdateScene: React.FC = () => {
   const f = useCurrentFrame();
   const paid = f >= 60;
   const alert = f >= 170;
@@ -122,7 +122,7 @@ const UpdateScene: React.FC = () => {
   );
 };
 
-const SearchScene: React.FC = () => (
+export const SearchScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg }}>
     <Heading big="Every payment is kept, and searchable" small="By person, by note, or by the token that was used." at={10} />
     <Phone title="Ebun" subtitle="bot">

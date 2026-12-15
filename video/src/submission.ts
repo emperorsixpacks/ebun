@@ -1,4 +1,4 @@
-// Render the track submission video (under 3 minutes) from public/submission, public/stocks and public/update: npx tsx src/submission.ts out/submission.mp4
+// Submission 2, Analytics track (Ebun Stocks), under three minutes, from public/submission, public/stocks and public/update: npx tsx src/submission.ts out/submission-2-analytics.mp4
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdirSync } from "node:fs";
@@ -7,7 +7,7 @@ import { ensureBrowser, renderMedia, selectComposition } from "@remotion/rendere
 import { ensureBeat } from "./beat.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const out = resolve(process.argv[2] ?? "out/submission.mp4");
+const out = resolve(process.argv[2] ?? "out/submission-2-analytics.mp4");
 mkdirSync(dirname(out), { recursive: true });
 ensureBeat(resolve(here, "../public/beat.wav"));
 const serveUrl = await bundle({ entryPoint: resolve(here, "index.ts"), publicDir: resolve(here, "../public") });
