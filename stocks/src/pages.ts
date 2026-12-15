@@ -24,7 +24,7 @@ footer{margin-top:30px}.share button,.share .btn{margin:0 6px 6px 0}.frame{borde
 
 const shell = (title: string, body: string, head = "") =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>${head}<style>${CSS}</style></head><body><main>${body}
-<footer class="small soft">Prices, volume, liquidity and holder data provided by <a href="https://www.coingecko.com?utm_source=ebun-stocks&utm_medium=referral" rel="noopener">CoinGecko</a>. <a href="/coingecko">How we use it</a>. Not financial advice.</footer></main></body></html>`;
+<footer class="small soft">Prices, volume, liquidity and holder data provided by <a href="https://www.coingecko.com?utm_source=ebun&utm_medium=referral" rel="noopener">CoinGecko</a>. <a href="/coingecko">How we use it</a>. Not financial advice.</footer></main></body></html>`;
 
 /** What a pasted link shows in Telegram, WhatsApp, X, Slack and iMessage. */
 const preview = (o: { title: string; description: string; image: string; url: string }) =>
@@ -64,7 +64,7 @@ export function emailBlock(o: EmailInput): string {
     `<tr><td><a href="${esc(o.link)}"><img src="${esc(o.image)}" width="600" alt="${esc(o.alt)}" style="display:block;width:100%;max-width:600px;height:auto;border:0"></a></td></tr>` +
     `<tr><td style="padding:12px 20px;font-size:15px;line-height:1.5">${esc(o.summary)}</td></tr>` + stats + rows +
     `<tr><td style="padding:4px 20px 16px"><a href="${esc(o.link)}" style="background:#F0B429;color:#0F2A22;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">${esc(o.button ?? "Open the interactive chart")}</a></td></tr>` +
-    `<tr><td style="padding:0 20px 16px;font-size:12px;color:#4a6359">Data from <a href="https://www.coingecko.com" style="color:#4a6359">CoinGecko</a>. Not financial advice.</td></tr></table>`;
+    `<tr><td style="padding:0 20px 16px;font-size:12px;color:#4a6359">Data provided by <a href="https://www.coingecko.com?utm_source=ebun&utm_medium=referral" style="color:#4a6359">CoinGecko</a>. Not financial advice.</td></tr></table>`;
 }
 
 /** The email versions of a stock: still and animated, plus a plain-text fallback. */
@@ -203,7 +203,7 @@ export function stockPage(s: Stock, range: Range, origin: string, extra: { profi
   const iframeSnippet = `<iframe src="${embed}" width="640" height="420" style="border:0" loading="lazy" title="${esc(s.name)} chart"></iframe>`;
   const tabs = RANGES.map((r) => `<a href="/s/${k}?range=${r}" class="${r === range ? "on" : ""}">${r}</a>`).join("");
   const stat = (label: string, v: string, c = "") => `<div><span class="soft small">${label}</span><b class="${c}">${esc(v)}</b></div>`;
-  const desc = `${s.takeaway} Data from CoinGecko.`;
+  const desc = `${s.takeaway} Data provided by CoinGecko.`;
   return shell(
     `${s.name} · Ebun Stocks`,
     `<p><a href="/">← All stocks</a></p><h1>${esc(s.name)} <span class="soft">${esc(s.symbol.toUpperCase())}</span></h1>
@@ -242,7 +242,7 @@ export function groupPage(opts: { title: string; blurb: string; stocks: Stock[];
 <img class="card-img" src="${esc(opts.imagePath)}" alt="${esc(opts.title)}" width="1200" height="630">
 ${shareBar(page, `${opts.title} on Solana`, { still: email, plain: mail.plain }, opts.path === "/m" ? "/email/market" : opts.path.replace(/^\/l\?/, "/email/list?"))}
 ${picks(opts.stocks)}`,
-    preview({ title: opts.title, description: `${opts.blurb} Data from CoinGecko.`, image, url: page }),
+    preview({ title: opts.title, description: `${opts.blurb} Data provided by CoinGecko.`, image, url: page }),
   );
 }
 
@@ -256,7 +256,7 @@ svg{width:100%;height:auto;display:block;touch-action:none}.f{font-size:11px;col
 <h1>${esc(s.name)} <span class="f">${esc(s.symbol.toUpperCase())}</span></h1><div><span class="p" id="p">${price(s.price)}</span> <span id="c"></span> <span class="f" id="when"></span></div>
 <div class="t">${RANGES.map((r) => `<a href="?range=${r}" data-r="${r}" class="${r === range ? "on" : ""}">${r}</a>`).join("")}</div>
 <svg id="g" viewBox="0 0 640 260"><text x="320" y="130" text-anchor="middle" fill="#4a6359">Loading…</text></svg>
-<div class="f">Data from <a href="https://www.coingecko.com?utm_source=ebun-stocks&utm_medium=referral" target="_blank" rel="noopener">CoinGecko</a> · <a href="/s/${k}" target="_blank">Open dashboard</a></div></div>
+<div class="f">Data provided by <a href="https://www.coingecko.com?utm_source=ebun&utm_medium=referral" target="_blank" rel="noopener">CoinGecko</a> · <a href="/s/${k}" target="_blank">Open dashboard</a></div></div>
 <script>
 const W=640,H=260,P={l:12,r:12,t:12,b:12};let pts=[];
 const fmt=v=>'$'+v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:v>=1?2:6});

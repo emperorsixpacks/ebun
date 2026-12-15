@@ -11,7 +11,7 @@ const { BOT_TOKEN, DRY_RUN, ONLY_USER } = process.env;
 const MAX = Number(process.env.MAX_VIDEOS ?? 20);
 if (!DRY_RUN && !BOT_TOKEN) throw new Error("BOT_TOKEN is required (or set DRY_RUN=1)");
 
-const CAPTION = "Your week in tokenized stocks. Data from CoinGecko, not financial advice. /recap off to stop these.";
+const CAPTION = "Your week in tokenized stocks. Data provided by CoinGecko, not financial advice. /recap off to stop these.";
 
 interface Person { id: number; symbols: string[] }
 

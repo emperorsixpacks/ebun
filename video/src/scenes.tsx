@@ -135,7 +135,7 @@ export const Outro: React.FC = () => {
     <Centre>
       <div style={{ color: C.gold, fontSize: 110, fontWeight: 700, opacity: a, transform: `translateY(${(1 - a) * 30}px)` }}>ebun</div>
       <div style={{ color: C.paper, fontSize: 40, marginTop: 14, opacity: b }}>Tokenized stocks on Solana, every Monday.</div>
-      <div style={{ color: C.soft, fontSize: 30, marginTop: 40, opacity: b }}>Data from CoinGecko. Not financial advice.</div>
+      <div style={{ color: C.soft, fontSize: 30, marginTop: 40, opacity: b }}>Data provided by CoinGecko. Not financial advice.</div>
     </Centre>
   );
 };

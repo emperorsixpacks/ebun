@@ -36,6 +36,6 @@ export function weekScript(f: WeekFacts): Scene[] {
     const list = [...f.stocks].filter((s) => s.change7d !== null).sort((a, b) => b.change7d! - a.change7d!).slice(0, 5);
     if (list.length > 1) scenes.push({ kind: "roundup", text: `Across the board: ${list.map((s) => `${nm(s)} ${s.change7d! >= 0 ? "up" : "down"} ${pc(s.change7d!)}`).slice(0, 3).join(", ")}.` });
   }
-  scenes.push({ kind: "outro", text: "That's your week. Data from CoinGecko. This isn't financial advice." });
+  scenes.push({ kind: "outro", text: "That's your week. Data provided by CoinGecko. This isn't financial advice." });
   return scenes;
 }

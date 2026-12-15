@@ -28,7 +28,7 @@ export function chartSvg({ symbol, name, range, points, width = 640, height = 32
     `<text x="16" y="30" font-size="18" font-weight="700" fill="#0F2A22">${esc(name)}</text>` +
     `<text x="${width - 16}" y="30" font-size="13" text-anchor="end" fill="#4a6359">${esc(symbol.toUpperCase())} · ${range}</text>` +
     extra +
-    `<text x="16" y="${height - 12}" font-size="11" fill="#4a6359">Data from CoinGecko · onchain Solana prices</text></svg>`;
+    `<text x="16" y="${height - 12}" font-size="11" fill="#4a6359">Data provided by CoinGecko · onchain Solana prices</text></svg>`;
 
   if (points.length < 2) {
     return head(`<text x="${width / 2}" y="${height / 2}" font-size="15" text-anchor="middle" fill="#4a6359">Chart not available</text>`);

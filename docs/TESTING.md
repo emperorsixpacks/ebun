@@ -38,7 +38,7 @@ Use small amounts. 500 NGN is about $0.35.
 1. Send the bot: `bill 500 NGN for lunch`
 2. It replies with a card and a link. Open the link as the **payer** (a second account is best).
 3. Tap **Pay** → connect your wallet → the app lists your tokens, cheapest and safest first, and quotes the best one.
-4. Check: the quote has a countdown (60 seconds) and a "Prices and pool data from CoinGecko" line.
+4. Check: the quote has a countdown (60 seconds) and a "Prices and pool data provided by CoinGecko" line.
 5. Tap pay, approve in your wallet.
 6. Expect: the Mini App shows paid, the merchant gets a "Paid" message from the bot, and USDC lands in the payout wallet.
 

@@ -19,14 +19,14 @@ export const STOCKS_SCENES: Scene[] = [
 ];
 export const stocksFrames = () => Math.round(STOCKS_SCENES.reduce((a, s) => a + s.seconds, 0) * STOCKS_FPS);
 
-const DISCLAIMER = "\n\n<i>Based on CoinGecko data. Not financial advice.</i>";
+const DISCLAIMER = "\n\n<i>Data provided by CoinGecko. Not financial advice.</i>";
 const LIVE = "Live data from CoinGecko. The messages are what the bot really sends.";
 
 // Copied from a live run of the analyst (Groq + CoinGecko), in the bot's own formatting.
 const MOVING = "• <b>COINX</b> fell <b>6.26%</b> in the last 24 h and was down <b>2.06%</b> in the past hour.\n• <b>MSTRX</b> dropped <b>5.90%</b> in 24 h, with 80 buyers versus 44 sellers.\n• <b>CRCLX</b> slipped <b>5.32%</b> in 24 h, buyers 128 against 104 sellers.\n• <b>TSLAX</b> rose <b>3.29%</b> in 24 h, but sellers (439) outnumbered buyers (380).\n• <b>NVDAX</b> traded 1.7 × its pool liquidity today, so its price could swing sharply.\n\n<i><b>GLDX</b> also saw 1.8 × pool‑liquidity trading, worth a closer look.</i>" + DISCLAIMER;
 const RISKS = "• Price $362.66, up <b>3.29%</b> in the last 24 h while sellers (439) outnumber buyers (380).\n• Pool liquidity ≈ $2.0 M and 24 h volume ≈ $2.2 M, so trading is active but not huge.\n• 71 k holders, but the top 10 holders own <b>66.7%</b> of the supply – ownership is very concentrated.\n• Issuer can mint more tokens and freeze accounts, which adds issuer‑control risk." + DISCLAIMER;
 const REFUSE = "I can’t predict where <b>NVDAX</b> will be next week.\n\n• Current price: $124.64, down <b>3.44 %</b> in the last 24 h.\n• Pool liquidity: $3.28 M (well above the thin‑liquidity threshold).\n• 24 h volume: $5.51 M; today it traded 1.7 × its pool size, so price can move sharply." + DISCLAIMER;
-const ALERT = "<b>COINX</b>  $92.72  (-6.26% today, -5.78% 7d)\n• COINX is down 6.26% in 24h\n• COINX moved -2.06% in the last hour\n\n<i>Data from CoinGecko. This describes what happened; it isn't advice. /alerts off to stop these.</i>";
+const ALERT = "<b>COINX</b>  $92.72  (-6.26% today, -5.78% 7d)\n• COINX is down 6.26% in 24h\n• COINX moved -2.06% in the last hour\n\n<i>Data provided by CoinGecko. This describes what happened; it isn't advice. /alerts off to stop these.</i>";
 
 const Title: React.FC = () => {
   const a = useIn(4), b = useIn(16), c = useIn(30);

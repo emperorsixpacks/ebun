@@ -31,7 +31,7 @@ const frame = (inner: string, t: Theme) => {
   const c = pal(t);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}" font-family="${FONT}">` +
     `<rect width="${CARD_W}" height="${CARD_H}" fill="${c.bg}"/><rect x="0" y="0" width="${CARD_W}" height="10" fill="${c.gold}"/>${inner}` +
-    `<text x="60" y="610" font-size="18" fill="${c.soft}">Data from CoinGecko · onchain Solana · ebun stocks</text></svg>`;
+    `<text x="60" y="610" font-size="18" fill="${c.soft}">Data provided by CoinGecko · onchain Solana · ebun stocks</text></svg>`;
 };
 
 const stat = (x: number, label: string, value: string, t: Theme) =>

@@ -24,6 +24,6 @@ test("with nothing tracked it falls back to the market, and a missing 7d change 
 });
 
 test("attribution is always there, and names are escaped", () => {
-  assert.match(recapText(all, []), /Data from CoinGecko/);
+  assert.match(recapText(all, []), /Data provided by CoinGecko/);
   assert.match(recapText([s("<x>", 3)], []), /&lt;X&gt;/);
 });

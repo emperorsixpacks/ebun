@@ -21,6 +21,6 @@ export function recapText(all: Stock[], watched: string[]): string {
   if (down.length) out.push("Down", ...down.map(line), "");
   if (!up.length && !down.length) out.push(`No 7-day moves ${NA} for these stocks right now.`, "");
   if (busiest) out.push(`Busiest today: <b>${esc(busiest.symbol.toUpperCase())}</b> with ${usd(busiest.volume24h)} traded`);
-  out.push("", `<i>Data from CoinGecko. Not financial advice.</i>`);
+  out.push("", `<i>Data provided by CoinGecko. Not financial advice.</i>`);
   return out.join("\n");
 }

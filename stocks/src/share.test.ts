@@ -13,7 +13,7 @@ test("the stock card shows real figures and says 'not available' for missing det
   assert.match(svg, /NVIDIA xStock/);
   assert.match(svg, /\$2\.17M/);
   assert.match(svg, /Holders<\/text><text[^>]*>not available/);
-  assert.match(svg, /Data from CoinGecko/);
+  assert.match(svg, /Data provided by CoinGecko/);
   assert.doesNotMatch(svg, /<script/);
 });
 

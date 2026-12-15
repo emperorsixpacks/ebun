@@ -34,7 +34,7 @@ export function registerStocks(bot: Bot, stocksUrl?: string, webappUrl?: string)
   bot.command("stocks", async (ctx) => {
     try {
       const top = (await listStocks()).slice(0, 8);
-      await ctx.reply(["<b>Most traded tokenized stocks on Solana</b>", "", ...top.map(row), "", "Track one: /watch nvda · Details: /stock nvda · Buy: /buy nvda", "<i>Data from CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open("", "movers"), ...card(stocksUrl, "/m") });
+      await ctx.reply(["<b>Most traded tokenized stocks on Solana</b>", "", ...top.map(row), "", "Track one: /watch nvda · Details: /stock nvda · Buy: /buy nvda", "<i>Data provided by CoinGecko.</i>"].join("\n"), { parse_mode: "HTML", ...open("", "movers"), ...card(stocksUrl, "/m") });
     } catch { await ctx.reply(unavailable); }
   });
 
@@ -42,7 +42,7 @@ export function registerStocks(bot: Bot, stocksUrl?: string, webappUrl?: string)
     try {
       const s = await lookup(ctx.match);
       if (!s) return void (await ctx.reply("Which stock? e.g. /stock nvda. See /stocks for the list."));
-      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), `24h volume ${usd(s.volume24h)} · pool liquidity ${usd(s.liquidity)} · market cap ${usd(s.marketCap)}`, ...(pressureSentence(s.pressure24h) ? [esc(`${pressureSentence(s.pressure24h)}.`)] : []), "", esc(s.takeaway), "", "<i>Data from CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, `/s/${s.symbol}`), { parse_mode: "HTML", ...open(`/s/${s.symbol}`, s.symbol, ctx.chat.type === "private" ? s.symbol.toLowerCase() : undefined), ...card(stocksUrl, `/s/${s.symbol}`) });
+      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), `24h volume ${usd(s.volume24h)} · pool liquidity ${usd(s.liquidity)} · market cap ${usd(s.marketCap)}`, ...(pressureSentence(s.pressure24h) ? [esc(`${pressureSentence(s.pressure24h)}.`)] : []), "", esc(s.takeaway), "", "<i>Data provided by CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, `/s/${s.symbol}`), { parse_mode: "HTML", ...open(`/s/${s.symbol}`, s.symbol, ctx.chat.type === "private" ? s.symbol.toLowerCase() : undefined), ...card(stocksUrl, `/s/${s.symbol}`) });
     } catch { await ctx.reply(unavailable); }
   });
 
@@ -52,7 +52,7 @@ export function registerStocks(bot: Bot, stocksUrl?: string, webappUrl?: string)
       if (!s) return void (await ctx.reply("Which stock? e.g. /buy nvda. See /stocks for the list."));
       if (!webappUrl) return void (await ctx.reply("Buying isn't set up yet."));
       if (ctx.chat.type !== "private") return void (await ctx.reply(`To buy ${s.symbol.toUpperCase()}, message me directly and send /buy ${s.symbol.toLowerCase().replace(/x$/, "")}.`));
-      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), "", "Pay with any token in your wallet. The stock goes straight into your own wallet; Ebun never holds it.", "", "<i>Data from CoinGecko. Tokenized stocks may be restricted in your country.</i>"].join("\n"), { parse_mode: "HTML", ...open(`/s/${s.symbol}`, s.symbol, s.symbol.toLowerCase()), ...card(stocksUrl, `/s/${s.symbol}`) });
+      await ctx.reply([`<b>${esc(s.name)}</b>`, row(s), "", "Pay with any token in your wallet. The stock goes straight into your own wallet; Ebun never holds it.", "", "<i>Data provided by CoinGecko. Tokenized stocks may be restricted in your country.</i>"].join("\n"), { parse_mode: "HTML", ...open(`/s/${s.symbol}`, s.symbol, s.symbol.toLowerCase()), ...card(stocksUrl, `/s/${s.symbol}`) });
     } catch { await ctx.reply(unavailable); }
   });
 
@@ -88,7 +88,7 @@ export function registerStocks(bot: Bot, stocksUrl?: string, webappUrl?: string)
       const mine = await watched(ctx.from!.id);
       if (!mine.length) return void (await ctx.reply("Your list is empty. Add stocks with /watch nvda, or browse /stocks."));
       const all = await listStocks();
-      await ctx.reply(["<b>Your watchlist</b>", "", ...mine.map((m) => { const s = all.find((x) => x.symbol.toLowerCase() === m); return s ? row(s) : `${esc(m.toUpperCase())}  not available`; }), "", "<i>Data from CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, listPath(mine)), { parse_mode: "HTML", ...open("", "mine"), ...card(stocksUrl, listPath(mine)) });
+      await ctx.reply(["<b>Your watchlist</b>", "", ...mine.map((m) => { const s = all.find((x) => x.symbol.toLowerCase() === m); return s ? row(s) : `${esc(m.toUpperCase())}  not available`; }), "", "<i>Data provided by CoinGecko.</i>"].join("\n") + shareLine(stocksUrl, listPath(mine)), { parse_mode: "HTML", ...open("", "mine"), ...card(stocksUrl, listPath(mine)) });
     } catch { await ctx.reply(unavailable); }
   });
 

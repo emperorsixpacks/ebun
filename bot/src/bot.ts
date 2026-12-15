@@ -118,7 +118,7 @@ export function createBot(cfg: BotConfig) {
     const offered = res.proposals.map((p) => (p.kind === "setting" ? `turn ${p.setting} ${p.value}` : `${p.kind} ${p.symbol.toUpperCase()}`));
     remember?.(offered.length ? `${res.text}\n[Buttons offered: ${offered.join(", ")}]` : res.text);
     const confirm = kb.inline_keyboard.some((row) => row.length) ? "\n\n<i>Tap the button to confirm.</i>" : "";
-    const foot = res.looked.length ? "\n\n<i>Based on CoinGecko data. Not financial advice.</i>" : "";
+    const foot = res.looked.length ? "\n\n<i>Data provided by CoinGecko. Not financial advice.</i>" : "";
     const symbols = await listStocks().then((all) => all.map((s) => s.symbol.toUpperCase())).catch(() => [] as string[]);
     const body = richText(res.text, symbols) + confirm + foot;
     const reply_markup = kb.inline_keyboard.some((row) => row.length) ? kb : undefined;

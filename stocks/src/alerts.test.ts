@@ -13,5 +13,5 @@ test("only watch-level signals are alerts", () => {
 test("the alert message carries the price, each signal and the CoinGecko credit, and escapes text", () => {
   const m = alertMessage(s, [{ kind: "move", level: "watch", text: "NVDAX is down 6.10% in 24h" }, { kind: "hour", level: "watch", text: "<b>NVDAX</b> moved -2.10% in the last hour" }]);
   assert.match(m, /^<b>NVDAX<\/b>  \$127\.96  \(-6\.10% today, -4\.40% 7d\)\n• NVDAX is down 6\.10% in 24h\n• &lt;b&gt;NVDAX&lt;\/b&gt; moved/);
-  assert.match(m, /Data from CoinGecko\..*\/alerts off/);
+  assert.match(m, /Data provided by CoinGecko\..*\/alerts off/);
 });

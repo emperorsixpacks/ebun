@@ -14,6 +14,6 @@ export function alertMessage(s: Stock, signals: Signal[]): string {
     `<b>${esc(s.symbol.toUpperCase())}</b>  ${price(s.price)}  (${pct(s.change24h)} today, ${pct(s.change7d)} 7d)`,
     ...signals.map((x) => `• ${esc(x.text)}`),
     "",
-    "<i>Data from CoinGecko. This describes what happened; it isn't advice. /alerts off to stop these.</i>",
+    "<i>Data provided by CoinGecko. This describes what happened; it isn't advice. /alerts off to stop these.</i>",
   ].join("\n");
 }

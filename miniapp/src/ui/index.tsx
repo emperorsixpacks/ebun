@@ -88,7 +88,7 @@ export function TokenList({ tokens, selected, onSelect }: { tokens: TokenOption[
 export function Attribution() {
   return (
     <p className="attribution">
-      Prices and pool data from <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>
+      Prices and pool data provided by <a href="https://www.coingecko.com?utm_source=ebun&utm_medium=referral" target="_blank" rel="noreferrer">CoinGecko</a>
     </p>
   );
 }
