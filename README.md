@@ -9,14 +9,20 @@ Built from **Dec 1** for the CoinGecko Long Tail hackathon.
 | **Ebun**: a Telegram bot and Mini App for paying and splitting bills with any token | Consumer Apps | `api/`, `bot/`, `miniapp/` |
 | **Ebun Stocks**: tokenized stocks on Solana, turned into charts and recaps people can share | Analytics, Data & Media | `stocks/` (also wired into the bot) |
 
-## Screenshots
-| Checkout: price ticket, breakdown, receipt | Wallet connection |
-|---|---|
-| ![Checkout](docs/screenshots/checkout.png) | ![Wallet modal](docs/screenshots/wallet-modal.png) |
+## Try it
+- Telegram bot: [@with_ebun_bot](https://t.me/with_ebun_bot) (Mini App: https://ebun-miniapp.vercel.app, opened from the bot)
+- Stocks dashboard: https://ebun-stocks.onrender.com (how CoinGecko is used, with live request counts: https://ebun-stocks.onrender.com/coingecko)
 
-| Stocks: stock page with chart and embed snippets | Stocks: interactive embed |
+## Screenshots
+The two Mini App screens use demo data (a made-up bill); the other two are made from live CoinGecko data.
+
+| Paying: pick any token. Risky ones are blocked with the reason | Paid: the receipt |
 |---|---|
-| ![Stock page](docs/screenshots/stocks-chart.png) | ![Embed](docs/screenshots/stocks-embed.png) |
+| ![Token picker with a blocked token and the locked price](docs/screenshots/pay-tokens.png) | ![Receipt after paying](docs/screenshots/pay-receipt.png) |
+
+| Stocks: the what's-moving card the bot sends | Stocks: a stock page with its 90-day chart |
+|---|---|
+| ![What's moving today card](docs/screenshots/stocks-moving-card.png) | ![Stock page](docs/screenshots/stocks-page.png) |
 
 ## How it works (Ebun)
 1. Someone makes a bill in the bot: "bill 15k NGN for lunch", or in any chat with `@with_ebun_bot 15000 NGN lunch split 4`.
@@ -26,6 +32,8 @@ Built from **Dec 1** for the CoinGecko Long Tail hackathon.
 5. The server confirms the payment on chain, the card updates, and the bot posts a receipt.
 
 **Splitting in groups:** equal shares, custom amounts per person, "join first, then split", the creator covering a share, and charging only the people tagged. Nobody is charged until they approve in their own wallet. A bill can also pay out to a different wallet, so a friend organising a split needn't be the recipient.
+
+**In groups and in private:** `/bill@with_ebun_bot @ada and @bayo 200ngn and me for coke` splits a bill in a Telegram group. The host's own share is covered (or, if the bill pays another wallet, the host pays too). Each tagged person also gets a private message with the sender's tappable name, the group it came from and a Pay button, and the group card edits itself as people pay. People who haven't started the bot yet are matched to their bill the first time they do. A bill is good for 30 minutes and then shows as expired. The creator is told who paid and with which token, and `/payments [word]` and `/sent [word]` search every payment by person, note or token.
 
 **Safety rules, enforced on the server (the Mini App is never trusted):**
 - A quote expires after about 60 seconds, with a maximum slippage. Expiry is checked server-side.
@@ -84,15 +92,16 @@ Showing numbers is the easy part. These are the places where a CoinGecko number 
 | Whether the swap route is fair | coin price | The route must give within 3% of what CoinGecko's price implies |
 | How much of a stock you can buy at once | pool liquidity | At most 1% of the pool (and at most $500), so a purchase is never a large part of it |
 | Which stocks are "moving" | 24h and 1h change, buys and sells, buyers and sellers, volume against pool liquidity, daily volume history | Fixed rules in `stocks/src/signals.ts`, each with its threshold written down in one place and a test. A signal describes what happened and never predicts |
+| Which stocks make the week's biggest-moves board | 7-day change and pool liquidity | Pools under $250K are left out, so a dead pool's -30% never tops the board |
 | Who gets a message | the same signals | The bot checks watched stocks every 15 minutes and sends the "watch" signals: once per kind of signal per stock per day, at most 6 a day, `/alerts off` to stop |
 | What the weekly video says | daily candles, holders | Rules write each scene from the numbers, nothing else |
 
 ### The analyst (an agent that reads the data and suggests)
 
-Ask the bot about stocks in plain words ("what's moving today?", "is TSLAX worth a look?", "compare NVDAX and SPYX") or with `/ask`. A Groq model (`openai/gpt-oss-120b`) answers by calling read-only tools that return CoinGecko's numbers: a market overview, a ranking by any measure, one stock in full, and your watchlist. Its rules, in `bot/src/analyst.ts`:
+Ask the bot about stocks in plain words ("what's moving today?", "is TSLAX worth a look?", "compare NVDAX and SPYX") or with `/ask`. A Groq model (`openai/gpt-oss-120b`) answers by calling read-only tools that return CoinGecko's numbers: a market overview, a ranking by any measure, one stock in full, your own payments and your watchlist. "What's moving today?" comes back as a picture card with a short answer. Its rules, in `bot/src/analyst.ts`:
 
 - It may only use what a tool returned, says "not available" for a missing value, and says plainly that it can't predict a price.
-- It can **propose** a watch or a buy. A proposal is only a button; you tap it. A buy opens the Mini App where you read the notice and sign yourself. The agent has no way to spend, sign or change anything on its own.
+- It can **propose** a watch, an unwatch, a setting change or a buy. A proposal is only a button; you tap it. A buy opens the Mini App where you read the notice and sign yourself. The agent has no way to spend, sign or change anything on its own.
 - Tool arguments from the model are validated, a tool failure is handed back to the model as an error instead of crashing, and a run is capped at six steps.
 
 ## How Solana is used
@@ -123,7 +132,7 @@ Live at **https://ebun-stocks.onrender.com**. A dashboard of tokenized stocks on
 
 Where the stocks data comes from beyond the table above: holder counts use `tokens/{address}/holders_chart`, and the top pool uses `tokens/{address}/pools`.
 
-Not built yet: buying stocks from the bot, the wallet holdings view, and a recap video.
+Each stock page also shows a recent-history panel (30-day move and the biggest drop from a peak over 90 days, from daily candles). Not built yet: a wallet view of the tokenized stocks you hold.
 
 ## Layout
 | Package | What it is |
@@ -132,6 +141,7 @@ Not built yet: buying stocks from the bot, the wallet holdings view, and a recap
 | `bot/` | grammY bot with a Groq tool-calling agent, plus the stock commands and recap sender |
 | `miniapp/` | Telegram Mini App (Vite, React): bill, token picker, quote, WalletConnect signing, receipt |
 | `stocks/` | Tokenized stocks dashboard, share cards (PNG, GIF, SVG), embeds and recap text (used by the bot too) |
+| `video/` | Remotion code for the weekly recap video and the short update clips |
 
 ### Weekly video
 
@@ -168,7 +178,7 @@ Needs Node 22+, a Postgres database (Neon works), and keys for CoinGecko, Groq, 
 - **"Open this in Telegram":** the Mini App only works when opened from the bot.
 
 ## Status and limits
-- Not yet verified with a real mainnet payment or stock purchase, or inside Telegram on a phone: quotes, simulation and every refusal path are tested against live data, but nothing has been signed and sent. Try it with $5 first.
+- Not yet verified with a real mainnet payment or stock purchase, or end to end inside Telegram on a phone (group bills, private messages to tagged people, inline mode, the what's-moving photo): quotes, simulation and every refusal path are tested against live data, but nothing has been signed and sent. Try it with $5 first.
 - The public Solana RPC is rate limited. Set `SOLANA_RPC_URL` to a private one for real use.
 - The stocks dashboard is a separate Render service (`ebun-stocks`), created in the Render dashboard rather than in `render.yaml`, because its CoinGecko key is a secret. Its build command is `npm install --include=dev -w stocks && npm run build -w stocks`, and its start command is `npm run start -w stocks`.
 - Link previews and the email GIF have been checked as image files, not yet inside Telegram, X or a real email client.
