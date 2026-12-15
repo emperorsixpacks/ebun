@@ -39,7 +39,7 @@ const Title: React.FC = () => {
   );
 };
 
-const MovingScene: React.FC = () => (
+export const MovingScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg }}>
     <Heading big="Ask what's moving. Get a picture." small="Only pools deep enough to trust, ranked by real price moves." at={24} />
     <Phone title="Ebun" subtitle="bot">
@@ -51,7 +51,7 @@ const MovingScene: React.FC = () => (
 );
 
 /** A real screenshot of the live stock page in a window, panned down to the charts. */
-const Window: React.FC<{ src: string; width: number; height: number; to: number; seconds: number }> = ({ src, width, height, to, seconds }) => {
+export const Window: React.FC<{ src: string; width: number; height: number; to: number; seconds: number }> = ({ src, width, height, to, seconds }) => {
   const f = useCurrentFrame();
   const k = ease(Math.min(1, Math.max(0, (f - 14) / (seconds * 30 - 28))));
   const scale = 600 / width;
@@ -67,7 +67,7 @@ const HISTORY: [string, string][] = [
   ["Holder counts over time", "show whether people are joining or leaving"],
   ["The longer market chart", "fills the gaps, so fewer stocks say “not available”"],
 ];
-const HistoryScene: React.FC = () => {
+export const HistoryScene: React.FC = () => {
   const head = useIn(4, 14);
   return (
     <AbsoluteFill style={{ background: C.bg }}>
@@ -89,7 +89,7 @@ const HistoryScene: React.FC = () => {
   );
 };
 
-const AnalystScene: React.FC = () => (
+export const AnalystScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg }}>
     <Heading big="An analyst that shows its sources" small="It reads CoinGecko through tools, says the risks plainly, and never decides for you." at={24} />
     <Phone title="Ebun" subtitle="bot">
@@ -100,7 +100,7 @@ const AnalystScene: React.FC = () => (
   </AbsoluteFill>
 );
 
-const RefuseScene: React.FC = () => (
+export const RefuseScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg }}>
     <Heading big="It won't predict prices" small="Ask for a forecast and it says so, then shows what the data says today." at={24} />
     <Phone title="Ebun" subtitle="bot">
@@ -111,7 +111,7 @@ const RefuseScene: React.FC = () => (
   </AbsoluteFill>
 );
 
-const AlertScene: React.FC = () => (
+export const AlertScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg }}>
     <Heading big="Alerts when something really moves" small="Only for stocks you watch, at most six a day, and never on a tiny pool." at={30} />
     <Phone title="Ebun" subtitle="bot">
@@ -128,7 +128,7 @@ const RULES: [string, string][] = [
   ["1.5×", "volume must pass this multiple of the pool before it counts as unusual"],
   ["6 a day", "the most alerts anyone gets, once per kind of signal per stock"],
 ];
-const RulesScene: React.FC = () => (
+export const RulesScene: React.FC = () => (
   <AbsoluteFill style={{ background: C.bg, padding: "44px 72px" }}>
     <div style={{ color: C.gold, fontSize: 26, fontWeight: 700, letterSpacing: 3 }}>WHERE COINGECKO DECIDES, NOT JUST DISPLAYS</div>
     {RULES.map(([big, rest], i) => {
