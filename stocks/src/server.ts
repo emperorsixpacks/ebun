@@ -2,7 +2,7 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { chartSvg, isRange, type Range } from "./chart.js";
-import { signalsFor } from "./signals.js";
+import { biggestWeekMoves, signalsFor } from "./signals.js";
 import { cached, categoryStats, dailyCandles, findStock, listStocks, priceHistorySummary, priceSeries, recentTrades, stockDetail, stockProfile, type Stock } from "./data.js";
 import { dashboard, emailPreviewPage, embedPage, groupEmail, groupPage, stockEmail, stockPage, usagePage } from "./pages.js";
 import { coingeckoUsage, type Usage } from "./usage.js";
@@ -78,8 +78,7 @@ app.get("/embed/:name", async (c) => {
   } catch (e) { console.error(e); return failed(c); }
 });
 
-const biggestMoves = async (): Promise<Stock[]> =>
-  [...(await listStocks())].filter((s) => s.change7d !== null).sort((a, b) => Math.abs(b.change7d!) - Math.abs(a.change7d!)).slice(0, 8);
+const biggestMoves = async (): Promise<Stock[]> => biggestWeekMoves(await listStocks());
 
 /** Up to 8 stocks named in ?s=nvdax,tslax. Unknown names are ignored. */
 const picked = async (q: string | undefined): Promise<Stock[]> => {
@@ -89,7 +88,7 @@ const picked = async (q: string | undefined): Promise<Stock[]> => {
 };
 
 app.get("/m", async (c) => {
-  try { return c.html(groupPage({ title: "Biggest moves in tokenized stocks this week", blurb: "The tokenized stocks on Solana that moved the most over 7 days.", stocks: await biggestMoves(), origin: origin(c.req.url), path: "/m", imagePath: "/share/market.png" })); }
+  try { return c.html(groupPage({ title: "Biggest moves in tokenized stocks this week", blurb: "The tokenized stocks on Solana that moved the most over 7 days, among pools of $250K or more.", stocks: await biggestMoves(), origin: origin(c.req.url), path: "/m", imagePath: "/share/market.png" })); }
   catch (e) { console.error(e); return failed(c); }
 });
 
@@ -112,7 +111,7 @@ app.get("/email/:name", async (c) => {
       if (!stocks.length) return c.text("Name some stocks, e.g. /email/list?s=nvdax,tslax", 400);
       const s = stocks.map((x) => x.symbol).join(",");
       const g = list
-        ? { title: "Biggest moves in tokenized stocks this week", blurb: "The tokenized stocks on Solana that moved the most over 7 days.", path: "/m", img: "/share/market.png" }
+        ? { title: "Biggest moves in tokenized stocks this week", blurb: "The tokenized stocks on Solana that moved the most over 7 days, among pools of $250K or more.", path: "/m", img: "/share/market.png" }
         : { title: "My tokenized stocks", blurb: `${stocks.map((x) => x.symbol.toUpperCase()).join(", ")}: price and the week's move.`, path: `/l?s=${s}`, img: `/share/list.png?s=${s}` };
       const m = groupEmail({ title: g.title, blurb: g.blurb, stocks, link: `${o}${g.path}`, image: `${o}${g.img}` });
       return c.html(emailPreviewPage({ title: g.title, back: g.path, variants: [{ label: "Email version", html: m.still }], plain: m.plain }));

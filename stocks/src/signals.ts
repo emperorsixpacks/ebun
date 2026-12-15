@@ -87,6 +87,17 @@ const strength = (s: Stock, signals: Signal[]) =>
   signals.filter((x) => x.kind !== "turnover").length * 100 + signals.length * 10 + Math.abs(s.change24h ?? 0) + Math.abs(s.change1h ?? 0) * 2;
 
 /** The stocks with the most to look at right now, most "watch" signals first. Only stocks with at least one are returned. */
+/**
+ * The stocks that moved most over 7 days, biggest first, leaving out pools under the thin-liquidity line (and any with no
+ * liquidity figure): a -30% on a pool nobody trades is noise, not a story.
+ */
+export function biggestWeekMoves(stocks: Stock[], limit = 8): Stock[] {
+  return stocks
+    .filter((s) => s.change7d !== null && s.liquidity !== null && s.liquidity >= LIMITS.thinLiquidity)
+    .sort((a, b) => Math.abs(b.change7d!) - Math.abs(a.change7d!))
+    .slice(0, limit);
+}
+
 export function whatsMoving(stocks: Stock[], limit = 6): { stock: Stock; signals: Signal[] }[] {
   return stocks
     .map((stock) => ({ stock, signals: listSignals(stock).filter((x) => x.level === "watch") }))

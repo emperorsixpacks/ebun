@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deepSignals, listSignals, signalsFor, whatsMoving } from "./signals.js";
+import { biggestWeekMoves, deepSignals, listSignals, signalsFor, whatsMoving } from "./signals.js";
 import type { Stock } from "./data.js";
 
 const stock = (o: Partial<Stock> = {}): Stock => ({ id: "t", symbol: "tslax", name: "Tesla", image: null, address: "A", price: 350, change24h: 0.5, change7d: -3, volume24h: 100_000, liquidity: 2_000_000, marketCap: null, change1h: null, pressure24h: null, takeaway: "", ...o });
@@ -72,4 +72,17 @@ test("the watch-level signals come first, and what's moving ranks stocks by how 
   const moving = whatsMoving([calm, mid, busy]);
   assert.deepEqual(moving.map((m) => m.stock.symbol), ["nvdax", "gldx"], "the calm stock is left out");
   assert.ok(signalsFor(stock({ liquidity: 600_000, change24h: 9 }))[0]!.level === "watch");
+});
+
+test("the week's biggest moves skip thin and unknown pools, and rank by size of move either way", () => {
+  const rows = biggestWeekMoves([
+    stock({ symbol: "deadx", change7d: -30, liquidity: 4_000 }),
+    stock({ symbol: "nolqx", change7d: 25, liquidity: null }),
+    stock({ symbol: "calmx", change7d: 1.2, liquidity: 2_000_000 }),
+    stock({ symbol: "dropx", change7d: -11, liquidity: 900_000 }),
+    stock({ symbol: "risex", change7d: 13, liquidity: 1_600_000 }),
+    stock({ symbol: "nonex", change7d: null, liquidity: 5_000_000 }),
+  ]);
+  assert.deepEqual(rows.map((s) => s.symbol), ["risex", "dropx", "calmx"]);
+  assert.equal(biggestWeekMoves([stock({ change7d: 9, liquidity: 1_000_000 }), stock({ change7d: 8, liquidity: 1_000_000 })], 1).length, 1);
 });
